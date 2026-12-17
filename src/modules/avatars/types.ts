@@ -10,6 +10,16 @@ export type PresetType =
   | 'polaroid'
   | 'blackwhite'
   | 'invert';
+export type AvatarReport = {
+  userId: string;
+  avatarId: string;
+  reason: string;
+  note: string;
+  prompt: string;
+  /** Copy of the image under `reports/`, kept if the user deletes theirs. */
+  imagePath: string | null;
+};
+
 export type GeneratedImage = {
   url: string;
   prompt: string;
@@ -18,4 +28,7 @@ export type GeneratedImage = {
   createdAt: Date | FieldValue;
   adjustments?: Adjustments;
   preset?: PresetType;
+  /** Marks images made by an AI model (EU AI Act Art. 50). */
+  aiGenerated?: boolean;
+  generator?: string;
 };

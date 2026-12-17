@@ -185,8 +185,8 @@ const spec = {
         tags: ['Avatars'],
         summary: 'Generate a new avatar',
         description:
-          'Calls the AI image generation API. Deducts 1 credit. Credit is refunded if generation fails.',
-        security: [{ BearerAuth: [] }],
+          'Checks the prompt against the blocked-term list and the OpenAI moderation model, then takes 1 credit and generates the image with OpenAI. The credit (and the daily slot) is refunded if generation or saving fails. Each user can start at most DAILY_GENERATION_LIMIT generations per UTC day. Send an App Check token in X-Firebase-AppCheck; it is required when APP_CHECK_MODE is enforce.',
+        security: [{ BearerAuth: [], AppCheck: [] }, { BearerAuth: [] }],
         requestBody: {
           required: true,
           content: {
@@ -221,6 +221,18 @@ const spec = {
                           type: 'array',
                           items: { type: 'string' },
                         },
+                        avatars: {
+                          type: 'array',
+                          description:
+                            'The new library entries, so clients can report one by id.',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              id: { type: 'string' },
+                              url: { type: 'string' },
+                            },
+                          },
+                        },
                         remainingCredits: { type: 'integer' },
                         message: { type: 'string' },
                       },
@@ -232,6 +244,74 @@ const spec = {
           },
           '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '422': { $ref: '#/components/responses/ContentPolicy' },
+          '429': { $ref: '#/components/responses/TooManyRequests' },
+          '503': { $ref: '#/components/responses/ServiceUnavailable' },
+        },
+      },
+    },
+
+    '/avatars/library/{avatarId}/report': {
+      post: {
+        tags: ['Avatars'],
+        summary: 'Report a generated avatar',
+        description:
+          'Files a report in the reports collection for review and marks the avatar as reported. A copy of the image is kept under reports/ in Cloud Storage.',
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'avatarId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', example: 'Zx81kd02LmQ' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: {
+                  reason: {
+                    type: 'string',
+                    enum: [
+                      'sexual',
+                      'violent',
+                      'hateful',
+                      'real_person_or_character',
+                      'other',
+                    ],
+                  },
+                  note: { type: 'string', maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Report filed',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      properties: { reportId: { type: 'string' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/NotFound' },
         },
       },
     },
@@ -719,8 +799,49 @@ const spec = {
           },
         },
       },
+      Forbidden: {
+        description:
+          'Out of credits ("Insufficient credits.") or the account is blocked',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+          },
+        },
+      },
+      ContentPolicy: {
+        description:
+          'The prompt or the image was refused by the content rules (status ContentPolicyError)',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+          },
+        },
+      },
+      TooManyRequests: {
+        description:
+          'The daily generation limit is reached (status TooManyRequestsError)',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+          },
+        },
+      },
+      ServiceUnavailable: {
+        description: 'The image provider failed or timed out; safe to retry',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+          },
+        },
+      },
     },
     securitySchemes: {
+      AppCheck: {
+        type: 'apiKey',
+        in: 'header',
+        name: 'X-Firebase-AppCheck',
+        description: 'Firebase App Check token from the client SDK.',
+      },
       BearerAuth: {
         type: 'http',
         scheme: 'bearer',
@@ -813,7 +934,17 @@ const spec = {
       },
       StyleTemplate: {
         type: 'string',
-        enum: ['none', 'anime', 'simpsons', 'soviet', 'oilPainting'],
+        enum: [
+          'none',
+          'anime',
+          'simpsons',
+          'soviet',
+          'oilPainting',
+          'toon',
+          'pixel',
+          'darkFantasy',
+          'neon',
+        ],
       },
       SuccessMessage: {
         type: 'object',

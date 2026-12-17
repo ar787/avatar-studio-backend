@@ -1,7 +1,23 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-const mockImagenAPI = vi.hoisted(() =>
+const mockGenerateImage = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<Buffer[]>>(),
+);
+const mockIsTextFlagged = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<boolean>>(),
+);
+const mockReserveGenerationCredit = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<number>>(),
+);
+const mockRefundGenerationCredit = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<void>>(),
+);
+const mockCopyFile = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<void>>(),
+);
+const mockNewReportId = vi.hoisted(() => vi.fn<() => string>());
+const mockSaveReport = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<void>>(),
 );
 const mockGetFileReference = vi.hoisted(() => vi.fn());
 const mockAddImageToLibrary = vi.hoisted(() =>
@@ -29,8 +45,9 @@ const mockUploadImage = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<void>>(),
 );
 
-vi.mock('../providers/imagen.provider.js', () => ({
-  imagenAPI: mockImagenAPI,
+vi.mock('../providers/openai.provider.js', () => ({
+  generateImage: mockGenerateImage,
+  isTextFlagged: mockIsTextFlagged,
 }));
 
 vi.mock('../avatars.repository.js', () => ({
@@ -40,11 +57,17 @@ vi.mock('../avatars.repository.js', () => ({
   fetchGeneratedAvatars: mockFetchGeneratedAvatars,
   getAvatarById: mockGetAvatarById,
   uploadImage: mockUploadImage,
+  copyFile: mockCopyFile,
+  newReportId: mockNewReportId,
+  saveReport: mockSaveReport,
 }));
 
 vi.mock('@/modules/users/service/user.service.js', () => ({
   deductCredits: mockDeductCredits,
   addCredits: mockAddCredits,
+  reserveGenerationCredit: mockReserveGenerationCredit,
+  refundGenerationCredit: mockRefundGenerationCredit,
+  utcDay: () => '2026-12-17',
 }));
 
 vi.mock('./avatar-shared.service.js', () => ({
@@ -55,10 +78,14 @@ import {
   generateImages,
   getGeneratedAvatars,
   getAvatarStream,
+  reportGeneratedAvatar,
   uploadEditedAvatar,
 } from './avatar-generator.service.js';
 import { STYLE_TEMPLATES } from '../avatars.utils.js';
 import {
+  BadRequestError,
+  ContentPolicyError,
+  ForbiddenError,
   InternalServerError,
   NotFoundError,
 } from '@/utils/errors/ApiErrors.js';
@@ -75,71 +102,165 @@ describe('generateImages', () => {
     mockGetPermanentUrl.mockReturnValue('https://storage.example.com/img.png');
     mockFile.save.mockResolvedValue(undefined);
     mockAddImageToLibrary.mockResolvedValue('doc-id-abc');
+    mockIsTextFlagged.mockResolvedValue(false);
+    mockReserveGenerationCredit.mockResolvedValue(4);
+    mockRefundGenerationCredit.mockResolvedValue(undefined);
+    mockGenerateImage.mockResolvedValue([Buffer.from('fake-png-bytes')]);
   });
 
-  it('deducts 1 credit and returns generated URLs on success', async () => {
-    mockDeductCredits.mockResolvedValue(4);
-    mockImagenAPI.mockResolvedValue([Buffer.from('fake-png-bytes')]);
-
+  it('takes 1 credit for today and returns the generated avatars', async () => {
     const result = await generateImages('a cat', 'user-123');
 
-    expect(mockDeductCredits).toHaveBeenCalledWith('user-123', 1);
-    expect(mockImagenAPI).toHaveBeenCalledWith(expect.any(String));
-    expect(result.generatedAvatarUrls).toHaveLength(1);
-    expect(result.remainingCredits).toBe(4);
-    expect(result.message).toBe('Images generated and stored successfully');
+    expect(mockReserveGenerationCredit).toHaveBeenCalledWith(
+      'user-123',
+      '2026-12-17',
+    );
+    expect(mockGenerateImage).toHaveBeenCalledWith(
+      expect.any(String),
+      'user-123',
+    );
+    expect(result).toEqual({
+      generatedAvatarUrls: ['https://storage.example.com/img.png'],
+      avatars: [
+        { id: 'doc-id-abc', url: 'https://storage.example.com/img.png' },
+      ],
+      remainingCredits: 4,
+      message: 'Images generated and stored successfully',
+    });
   });
 
-  it('saves the image to storage and adds it to the library', async () => {
-    mockDeductCredits.mockResolvedValue(3);
-    mockImagenAPI.mockResolvedValue([Buffer.from('bytes')]);
+  it('cleans the prompt before moderation, generation and saving', async () => {
+    await generateImages('  a   dog\n', 'user-456');
 
+    expect(mockIsTextFlagged).toHaveBeenCalledWith('a dog');
+    expect(mockGenerateImage).toHaveBeenCalledWith(
+      expect.stringContaining('\na dog\n'),
+      'user-456',
+    );
+    expect(mockAddImageToLibrary).toHaveBeenCalledWith(
+      'user-456',
+      expect.objectContaining({ prompt: 'a dog' }),
+    );
+  });
+
+  it('saves the image marked as AI-generated and adds it to the library', async () => {
     await generateImages('a dog', 'user-456');
 
     expect(mockFile.save).toHaveBeenCalledWith(
       expect.any(Buffer),
-      expect.objectContaining({ contentType: 'image/png' }),
+      expect.objectContaining({
+        contentType: 'image/png',
+        metadata: expect.objectContaining({
+          metadata: expect.objectContaining({ aiGenerated: 'true' }),
+        }),
+      }),
     );
     expect(mockAddImageToLibrary).toHaveBeenCalledWith(
       'user-456',
       expect.objectContaining({
         prompt: 'a dog',
         extension: 'png',
+        aiGenerated: true,
         url: 'https://storage.example.com/img.png',
       }),
     );
   });
 
-  it('refunds 1 credit when imagenAPI throws', async () => {
-    mockDeductCredits.mockResolvedValue(4);
-    mockImagenAPI.mockRejectedValue(new Error('Imagen API down'));
+  it('adds the content restrictions to the image prompt', async () => {
+    await generateImages('a dog', 'user-456');
 
-    await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
-      'Imagen API down',
-    );
-
-    expect(mockAddCredits).toHaveBeenCalledWith('user-123', 1);
+    const [prompt] = mockGenerateImage.mock.calls[0] as [string];
+    expect(prompt).toContain('No real people and no existing franchise');
+    expect(prompt).toContain('No nudity and no gore');
   });
 
-  it('refunds 1 credit when imagenAPI returns an empty array', async () => {
-    mockDeductCredits.mockResolvedValue(4);
-    mockImagenAPI.mockResolvedValue([]);
+  it.each([
+    ['a blocked term', 'Spider-Man on a roof', undefined, ContentPolicyError],
+    ['an empty prompt', '   ', undefined, BadRequestError],
+    ['an unknown style', 'a cat', 'watercolor', BadRequestError],
+  ])(
+    'rejects %s before moderation or credits',
+    async (_, prompt, style, errorClass) => {
+      await expect(generateImages(prompt, 'user-123', style)).rejects.toThrow(
+        errorClass,
+      );
+
+      expect(mockIsTextFlagged).not.toHaveBeenCalled();
+      expect(mockReserveGenerationCredit).not.toHaveBeenCalled();
+      expect(mockGenerateImage).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not take a credit when moderation flags the prompt', async () => {
+    mockIsTextFlagged.mockResolvedValue(true);
+
+    await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
+      ContentPolicyError,
+    );
+
+    expect(mockReserveGenerationCredit).not.toHaveBeenCalled();
+    expect(mockGenerateImage).not.toHaveBeenCalled();
+  });
+
+  it('refunds the credit for the same day when generation throws', async () => {
+    mockGenerateImage.mockRejectedValue(new ContentPolicyError('refused'));
+
+    await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
+      'refused',
+    );
+
+    expect(mockRefundGenerationCredit).toHaveBeenCalledWith(
+      'user-123',
+      '2026-12-17',
+    );
+  });
+
+  it('refunds the credit when the provider returns no image', async () => {
+    mockGenerateImage.mockResolvedValue([]);
 
     await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
       InternalServerError,
     );
 
-    expect(mockAddCredits).toHaveBeenCalledWith('user-123', 1);
+    expect(mockRefundGenerationCredit).toHaveBeenCalledTimes(1);
   });
 
-  it('does NOT refund when deductCredits itself fails', async () => {
-    mockDeductCredits.mockRejectedValue(new Error('Insufficient credits.'));
+  it('refunds the credit when saving fails', async () => {
+    mockFile.save.mockRejectedValue(new Error('Storage down'));
+
+    await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
+      'Storage down',
+    );
+
+    expect(mockRefundGenerationCredit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the original error when the refund also fails', async () => {
+    mockGenerateImage.mockRejectedValue(new Error('OpenAI down'));
+    mockRefundGenerationCredit.mockRejectedValue(new Error('Firestore down'));
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
+      'OpenAI down',
+    );
+
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
+
+  it('does NOT refund when taking the credit fails', async () => {
+    mockReserveGenerationCredit.mockRejectedValue(
+      new ForbiddenError('Insufficient credits.'),
+    );
 
     await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
       'Insufficient credits.',
     );
 
-    expect(mockAddCredits).not.toHaveBeenCalled();
+    expect(mockGenerateImage).not.toHaveBeenCalled();
+    expect(mockRefundGenerationCredit).not.toHaveBeenCalled();
   });
 });
 
@@ -177,8 +298,9 @@ describe('generateImages — style templates', () => {
     mockGetPermanentUrl.mockReturnValue('https://storage.example.com/img.png');
     mockFile.save.mockResolvedValue(undefined);
     mockAddImageToLibrary.mockResolvedValue('doc-id-abc');
-    mockDeductCredits.mockResolvedValue(4);
-    mockImagenAPI.mockResolvedValue([Buffer.from('bytes')]);
+    mockIsTextFlagged.mockResolvedValue(false);
+    mockReserveGenerationCredit.mockResolvedValue(4);
+    mockGenerateImage.mockResolvedValue([Buffer.from('bytes')]);
   });
 
   it.each(
@@ -189,24 +311,27 @@ describe('generateImages — style templates', () => {
   )('injects the %s style lines into the prompt', async (style) => {
     await generateImages('a person', 'user-1', style);
 
-    expect(mockImagenAPI).toHaveBeenCalledWith(
+    expect(mockGenerateImage).toHaveBeenCalledWith(
       expect.stringContaining(STYLE_TEMPLATES[style]),
+      'user-1',
     );
   });
 
   it('falls back to the "none" style when style is omitted', async () => {
     await generateImages('a person', 'user-1');
 
-    expect(mockImagenAPI).toHaveBeenCalledWith(
+    expect(mockGenerateImage).toHaveBeenCalledWith(
       expect.stringContaining(STYLE_TEMPLATES.none),
+      'user-1',
     );
   });
 
   it('uses the "none" style when style is explicitly "none"', async () => {
     await generateImages('a person', 'user-1', 'none');
 
-    expect(mockImagenAPI).toHaveBeenCalledWith(
+    expect(mockGenerateImage).toHaveBeenCalledWith(
       expect.stringContaining(STYLE_TEMPLATES.none),
+      'user-1',
     );
   });
 });
@@ -351,5 +476,83 @@ describe('uploadEditedAvatar', () => {
     ).rejects.toThrow('Insufficient credits.');
 
     expect(mockAddCredits).not.toHaveBeenCalled();
+  });
+});
+
+describe('reportGeneratedAvatar', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAvatarById.mockResolvedValue(FAKE_ORIGINAL_AVATAR);
+    mockNewReportId.mockReturnValue('report-1');
+    mockCopyFile.mockResolvedValue(undefined);
+    mockSaveReport.mockResolvedValue(undefined);
+  });
+
+  it('copies the image and saves the report with a trimmed note', async () => {
+    const result = await reportGeneratedAvatar(
+      'user-123',
+      'avatar-abc',
+      'real_person_or_character',
+      '  looks like a celebrity  ',
+    );
+
+    expect(result).toEqual({ reportId: 'report-1' });
+    expect(mockGetAvatarById).toHaveBeenCalledWith('avatar-abc', 'user-123');
+    expect(mockCopyFile).toHaveBeenCalledWith(
+      FAKE_ORIGINAL_AVATAR.storagePath,
+      'reports/report-1.png',
+    );
+    expect(mockSaveReport).toHaveBeenCalledWith('report-1', {
+      userId: 'user-123',
+      avatarId: 'avatar-abc',
+      reason: 'real_person_or_character',
+      note: 'looks like a celebrity',
+      prompt: FAKE_ORIGINAL_AVATAR.prompt,
+      imagePath: 'reports/report-1.png',
+    });
+  });
+
+  it('accepts a report without a note', async () => {
+    await reportGeneratedAvatar('user-123', 'avatar-abc', 'other', undefined);
+
+    expect(mockSaveReport).toHaveBeenCalledWith(
+      'report-1',
+      expect.objectContaining({ note: '' }),
+    );
+  });
+
+  it('still saves the report when the image copy fails', async () => {
+    mockCopyFile.mockRejectedValue(new Error('No such object'));
+
+    await reportGeneratedAvatar('user-123', 'avatar-abc', 'sexual', '');
+
+    expect(mockSaveReport).toHaveBeenCalledWith(
+      'report-1',
+      expect.objectContaining({ imagePath: null }),
+    );
+  });
+
+  it.each([
+    ['an unknown reason', 'avatar-abc', 'boring', ''],
+    ['a reason that is not text', 'avatar-abc', 3, ''],
+    ['a note that is not text', 'avatar-abc', 'other', 5],
+    ['a note over 500 characters', 'avatar-abc', 'other', 'x'.repeat(501)],
+    ['an invalid avatar id', '../x', 'other', ''],
+  ])('rejects %s', async (_, avatarId, reason, note) => {
+    await expect(
+      reportGeneratedAvatar('user-123', avatarId, reason, note),
+    ).rejects.toThrow(BadRequestError);
+
+    expect(mockSaveReport).not.toHaveBeenCalled();
+  });
+
+  it('throws NotFoundError when the avatar does not exist', async () => {
+    mockGetAvatarById.mockResolvedValue(undefined);
+
+    await expect(
+      reportGeneratedAvatar('user-123', 'missing', 'other', ''),
+    ).rejects.toThrow(NotFoundError);
+
+    expect(mockSaveReport).not.toHaveBeenCalled();
   });
 });
