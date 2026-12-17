@@ -26,6 +26,38 @@ describe('generatedImageConverter', () => {
       expect(result['createdAt']).toBe(image.createdAt);
     });
 
+    it('keeps the AI-generated marker and the generator', () => {
+      const image: GeneratedImage = {
+        url: 'https://example.com/img.png',
+        prompt: 'a cat',
+        storagePath: 'users/u1/generated-avatars/img.png',
+        extension: 'png',
+        createdAt: new Date('2024-01-01'),
+        aiGenerated: true,
+        generator: 'gpt-image-2.6-flare',
+      };
+
+      const result = generatedImageConverter.toFirestore(image);
+
+      expect(result['aiGenerated']).toBe(true);
+      expect(result['generator']).toBe('gpt-image-2.6-flare');
+    });
+
+    it('leaves out the AI marker fields when they are not set', () => {
+      const image: GeneratedImage = {
+        url: 'https://example.com/img.png',
+        prompt: 'a cat',
+        storagePath: 'users/u1/generated-avatars/img.png',
+        extension: 'png',
+        createdAt: new Date('2024-01-01'),
+      };
+
+      const result = generatedImageConverter.toFirestore(image);
+
+      expect(result).not.toHaveProperty('aiGenerated');
+      expect(result).not.toHaveProperty('generator');
+    });
+
     it('uses serverTimestamp when createdAt is not provided', () => {
       const image = {
         url: 'https://example.com/img.png',
@@ -101,6 +133,25 @@ describe('generatedImageConverter', () => {
       expect(result.prompt).toBe('a dog');
       expect(result.storagePath).toBe('users/u2/generated-avatars/dog.png');
       expect(result.extension).toBe('png');
+    });
+
+    it('reads the AI-generated marker and the generator', () => {
+      const fakeSnapshot = {
+        data: () => ({
+          url: 'https://example.com/img.png',
+          prompt: 'a fox',
+          storagePath: 'users/u2/generated-avatars/fox.png',
+          extension: 'png',
+          createdAt: Timestamp.now(),
+          aiGenerated: true,
+          generator: 'gpt-image-2.6-flare',
+        }),
+      } as unknown as QueryDocumentSnapshot;
+
+      const result = generatedImageConverter.fromFirestore(fakeSnapshot);
+
+      expect(result.aiGenerated).toBe(true);
+      expect(result.generator).toBe('gpt-image-2.6-flare');
     });
   });
 });

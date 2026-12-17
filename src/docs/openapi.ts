@@ -885,6 +885,11 @@ const spec = {
             example: { brightness: 0.8, contrast: 0.2 },
           },
           preset: { allOf: [{ $ref: '#/components/schemas/PresetType' }] },
+          aiGenerated: {
+            type: 'boolean',
+            description: 'True for images made by an AI model.',
+          },
+          generator: { type: 'string', example: 'gpt-image-2.6-flare' },
         },
       },
       Album: {

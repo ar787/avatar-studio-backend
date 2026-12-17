@@ -17,6 +17,10 @@ export const generatedImageConverter: FirestoreDataConverter<GeneratedImage> = {
         adjustments: image.adjustments,
       }),
       ...(image.preset !== undefined && { preset: image.preset }),
+      ...(image.aiGenerated !== undefined && {
+        aiGenerated: image.aiGenerated,
+      }),
+      ...(image.generator !== undefined && { generator: image.generator }),
     };
   },
 
@@ -30,6 +34,8 @@ export const generatedImageConverter: FirestoreDataConverter<GeneratedImage> = {
       createdAt: data.createdAt?.toDate() || new Date(),
       ...(data.adjustments !== undefined && { adjustments: data.adjustments }),
       ...(data.preset !== undefined && { preset: data.preset }),
+      ...(data.aiGenerated !== undefined && { aiGenerated: data.aiGenerated }),
+      ...(data.generator !== undefined && { generator: data.generator }),
     };
   },
 };
