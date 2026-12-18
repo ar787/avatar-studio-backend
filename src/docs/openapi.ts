@@ -890,6 +890,7 @@ const spec = {
             description: 'True for images made by an AI model.',
           },
           generator: { type: 'string', example: 'gpt-image-2.6-flare' },
+          style: { $ref: '#/components/schemas/StyleTemplate' },
         },
       },
       Album: {

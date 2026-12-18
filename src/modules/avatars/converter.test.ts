@@ -35,12 +35,14 @@ describe('generatedImageConverter', () => {
         createdAt: new Date('2024-01-01'),
         aiGenerated: true,
         generator: 'gpt-image-2.6-flare',
+        style: 'anime',
       };
 
       const result = generatedImageConverter.toFirestore(image);
 
       expect(result['aiGenerated']).toBe(true);
       expect(result['generator']).toBe('gpt-image-2.6-flare');
+      expect(result['style']).toBe('anime');
     });
 
     it('leaves out the AI marker fields when they are not set', () => {
@@ -145,6 +147,7 @@ describe('generatedImageConverter', () => {
           createdAt: Timestamp.now(),
           aiGenerated: true,
           generator: 'gpt-image-2.6-flare',
+          style: 'neon',
         }),
       } as unknown as QueryDocumentSnapshot;
 
@@ -152,6 +155,24 @@ describe('generatedImageConverter', () => {
 
       expect(result.aiGenerated).toBe(true);
       expect(result.generator).toBe('gpt-image-2.6-flare');
+      expect(result.style).toBe('neon');
+    });
+
+    it('drops a stored style that is no longer known', () => {
+      const fakeSnapshot = {
+        data: () => ({
+          url: 'https://example.com/img.png',
+          prompt: 'a fox',
+          storagePath: 'users/u2/generated-avatars/fox.png',
+          extension: 'png',
+          createdAt: Timestamp.now(),
+          style: 'watercolor',
+        }),
+      } as unknown as QueryDocumentSnapshot;
+
+      const result = generatedImageConverter.fromFirestore(fakeSnapshot);
+
+      expect(result).not.toHaveProperty('style');
     });
   });
 });

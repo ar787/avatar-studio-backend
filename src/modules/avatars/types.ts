@@ -1,4 +1,5 @@
 import { FieldValue } from 'firebase-admin/firestore';
+import type { StyleTemplate } from './avatars.utils.js';
 
 export type Adjustments = Record<string, number>;
 export type PresetType =
@@ -31,4 +32,6 @@ export type GeneratedImage = {
   /** Marks images made by an AI model (EU AI Act Art. 50). */
   aiGenerated?: boolean;
   generator?: string;
+  /** The style template the image was generated with. */
+  style?: StyleTemplate;
 };

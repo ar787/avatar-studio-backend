@@ -94,6 +94,7 @@ export const generateImages = async (
         storagePath,
         extension,
         prompt: subject,
+        style: styleTemplate,
         aiGenerated: true,
         generator: config.openaiImageModel,
         createdAt: FieldValue.serverTimestamp(),

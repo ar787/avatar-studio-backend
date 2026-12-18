@@ -144,7 +144,7 @@ describe('generateImages', () => {
   });
 
   it('saves the image marked as AI-generated and adds it to the library', async () => {
-    await generateImages('a dog', 'user-456');
+    await generateImages('a dog', 'user-456', 'pixel');
 
     expect(mockFile.save).toHaveBeenCalledWith(
       expect.any(Buffer),
@@ -159,6 +159,7 @@ describe('generateImages', () => {
       'user-456',
       expect.objectContaining({
         prompt: 'a dog',
+        style: 'pixel',
         extension: 'png',
         aiGenerated: true,
         url: 'https://storage.example.com/img.png',

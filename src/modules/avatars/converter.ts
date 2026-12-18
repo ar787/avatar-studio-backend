@@ -4,6 +4,7 @@ import {
   type FirestoreDataConverter,
 } from 'firebase-admin/firestore';
 import type { GeneratedImage } from './types.ts';
+import { isStyleTemplate } from './avatars.utils.js';
 
 export const generatedImageConverter: FirestoreDataConverter<GeneratedImage> = {
   toFirestore(image: GeneratedImage): FirebaseFirestore.DocumentData {
@@ -21,6 +22,7 @@ export const generatedImageConverter: FirestoreDataConverter<GeneratedImage> = {
         aiGenerated: image.aiGenerated,
       }),
       ...(image.generator !== undefined && { generator: image.generator }),
+      ...(image.style !== undefined && { style: image.style }),
     };
   },
 
@@ -36,6 +38,7 @@ export const generatedImageConverter: FirestoreDataConverter<GeneratedImage> = {
       ...(data.preset !== undefined && { preset: data.preset }),
       ...(data.aiGenerated !== undefined && { aiGenerated: data.aiGenerated }),
       ...(data.generator !== undefined && { generator: data.generator }),
+      ...(isStyleTemplate(data.style) && { style: data.style }),
     };
   },
 };
