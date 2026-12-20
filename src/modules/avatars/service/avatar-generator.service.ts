@@ -7,12 +7,12 @@ import {
   InternalServerError,
   NotFoundError,
 } from '@/utils/errors/ApiErrors.js';
-import { generateImage, isTextFlagged } from '../providers/openai.provider.js';
+import { generateImage } from '../providers/gemini.provider.js';
 import * as avatarRepo from '../avatars.repository.js';
 import * as avatarSharedService from './avatar-shared.service.js';
 import * as userService from '@/modules/users/service/user.service.js';
 import config from '@/config/config.js';
-import type { PresetType } from '../types.js';
+import type { ImageExtension, PresetType } from '../types.js';
 import {
   parseStyle,
   REPORT_NOTE_MAX_LENGTH,
@@ -23,12 +23,19 @@ import {
 } from '../avatars.utils.js';
 import { validatePrompt } from '../prompt-policy.js';
 
+const EXTENSIONS: Readonly<Record<string, ImageExtension>> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+};
+
 /**
  * Generates an avatar from a text prompt.
  *
- * Order matters for cost and fairness: the prompt is validated and checked
- * by the moderation model before a credit is taken, and the credit (and the
- * daily slot) is given back if generating or saving fails.
+ * The prompt is validated before a credit is taken. If generating or saving
+ * fails, the credit and the daily slot are given back. If Gemini's safety
+ * filters block the request, only the credit is given back, so blocked
+ * attempts still count toward the daily limit.
  */
 export const generateImages = async (
   prompt: unknown,
@@ -38,12 +45,6 @@ export const generateImages = async (
   const subject = validatePrompt(prompt);
   const styleTemplate = parseStyle(style);
 
-  if (await isTextFlagged(subject)) {
-    throw new ContentPolicyError(
-      'This description was flagged by the safety filter. Try a different one.',
-    );
-  }
-
   const day = userService.utcDay(new Date());
   const remainingCredits = await userService.reserveGenerationCredit(
     userId,
@@ -51,18 +52,18 @@ export const generateImages = async (
   );
 
   try {
-    const imageBuffers = await generateImage(
+    const images = await generateImage(
       buildAvatarPrompt(subject, styleTemplate),
-      userId,
     );
 
-    if (imageBuffers.length === 0) {
+    if (images.length === 0) {
       throw new InternalServerError('AI failed to generate images');
     }
 
-    const uploadPromises = imageBuffers.map(async (buffer, idx) => {
+    const uploadPromises = images.map(async ({ bytes, mimeType }, idx) => {
       const name = `image-${Date.now()}-${idx}`;
-      const extension = 'png';
+      const extension = EXTENSIONS[mimeType] ?? 'png';
+      const contentType = EXTENSIONS[mimeType] ? mimeType : 'image/png';
       const storagePath = `users/${userId}/generated-avatars/${name}.${extension}`;
       const file = avatarRepo.getFileReference(storagePath);
       const downloadToken = uuidv4();
@@ -75,16 +76,16 @@ export const generateImages = async (
         downloadToken,
       );
 
-      await file.save(buffer, {
+      await file.save(bytes, {
         resumable: false,
-        contentType: 'image/png',
+        contentType,
         metadata: {
-          contentType: 'image/png',
+          contentType,
           contentDisposition: 'inline',
           metadata: {
             firebaseStorageDownloadTokens: downloadToken,
             aiGenerated: 'true',
-            generator: config.openaiImageModel,
+            generator: config.geminiImageModel,
           },
         },
       });
@@ -96,7 +97,7 @@ export const generateImages = async (
         prompt: subject,
         style: styleTemplate,
         aiGenerated: true,
-        generator: config.openaiImageModel,
+        generator: config.geminiImageModel,
         createdAt: FieldValue.serverTimestamp(),
       });
 
@@ -113,7 +114,9 @@ export const generateImages = async (
     };
   } catch (error) {
     await userService
-      .refundGenerationCredit(userId, day)
+      .refundGenerationCredit(userId, day, {
+        releaseDailySlot: !(error instanceof ContentPolicyError),
+      })
       .catch((refundError: unknown) => {
         // eslint-disable-next-line no-console
         console.error('[avatars] could not refund a generation credit', {

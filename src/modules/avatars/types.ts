@@ -21,11 +21,13 @@ export type AvatarReport = {
   imagePath: string | null;
 };
 
+export type ImageExtension = 'png' | 'jpg' | 'webp';
+
 export type GeneratedImage = {
   url: string;
   prompt: string;
   storagePath: string;
-  extension: 'png';
+  extension: ImageExtension;
   createdAt: Date | FieldValue;
   adjustments?: Adjustments;
   preset?: PresetType;

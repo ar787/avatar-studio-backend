@@ -319,7 +319,15 @@ describe('returnGenerationCredit', () => {
   it('returns the credit and the daily slot on the same day', () => {
     const taken = takeGenerationCredit(quota(), TODAY, 2);
 
-    expect(returnGenerationCredit(taken, TODAY)).toEqual(quota());
+    expect(returnGenerationCredit(taken, TODAY, true)).toEqual(quota());
+  });
+
+  it('returns only the credit when the daily slot is kept', () => {
+    const taken = takeGenerationCredit(quota(), TODAY, 2);
+
+    expect(returnGenerationCredit(taken, TODAY, false)).toEqual(
+      quota({ dailyDate: TODAY, dailyCount: 1 }),
+    );
   });
 
   it('returns only the credit after the day has changed', () => {
@@ -327,12 +335,13 @@ describe('returnGenerationCredit', () => {
       returnGenerationCredit(
         quota({ credits: 1, dailyCount: 1 }),
         '2026-12-16',
+        true,
       ),
     ).toEqual(quota({ credits: 2, dailyCount: 1 }));
   });
 
   it('never makes the daily count negative', () => {
-    expect(returnGenerationCredit(quota(), TODAY).dailyCount).toBe(0);
+    expect(returnGenerationCredit(quota(), TODAY, true).dailyCount).toBe(0);
   });
 });
 
@@ -368,12 +377,30 @@ describe('reserveGenerationCredit and refundGenerationCredit', () => {
     );
   });
 
-  it('refunds through the same transaction', async () => {
-    await refundGenerationCredit('user-123', TODAY);
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])(
+    'refunds through the same transaction (releaseDailySlot: %s)',
+    async (releaseDailySlot, dailyCount) => {
+      mockRunGenerationQuotaTransaction.mockImplementation(
+        async (_userId: unknown, fn: unknown) =>
+          (fn as (q: GenerationQuota) => GenerationQuota)(
+            quota({ credits: 2, dailyDate: TODAY, dailyCount: 1 }),
+          ),
+      );
 
-    expect(mockRunGenerationQuotaTransaction).toHaveBeenCalledWith(
-      'user-123',
-      expect.any(Function),
-    );
-  });
+      await refundGenerationCredit('user-123', TODAY, { releaseDailySlot });
+
+      expect(mockRunGenerationQuotaTransaction).toHaveBeenCalledWith(
+        'user-123',
+        expect.any(Function),
+      );
+      const result: unknown =
+        await mockRunGenerationQuotaTransaction.mock.results[0]?.value;
+      expect(result).toEqual(
+        quota({ credits: 3, dailyDate: TODAY, dailyCount }),
+      );
+    },
+  );
 });

@@ -185,7 +185,7 @@ const spec = {
         tags: ['Avatars'],
         summary: 'Generate a new avatar',
         description:
-          'Checks the prompt against the blocked-term list and the OpenAI moderation model, then takes 1 credit and generates the image with OpenAI. The credit (and the daily slot) is refunded if generation or saving fails. Each user can start at most DAILY_GENERATION_LIMIT generations per UTC day. Send an App Check token in X-Firebase-AppCheck; it is required when APP_CHECK_MODE is enforce.',
+          "Checks the prompt against the blocked-term list, then takes 1 credit and generates the image with a Gemini image model (GEMINI_IMAGE_MODEL). The credit and the daily slot are refunded if generation or saving fails. If Gemini's safety filters block the request (422), the credit is refunded but the attempt still counts toward the daily limit. Each user can start at most DAILY_GENERATION_LIMIT generations per UTC day. Send an App Check token in X-Firebase-AppCheck; it is required when APP_CHECK_MODE is enforce.",
         security: [{ BearerAuth: [], AppCheck: [] }, { BearerAuth: [] }],
         requestBody: {
           required: true,
@@ -877,7 +877,7 @@ const spec = {
             type: 'string',
             example: 'users/uid123/generated-avatars/image-123.png',
           },
-          extension: { type: 'string', enum: ['png'] },
+          extension: { type: 'string', enum: ['png', 'jpg', 'webp'] },
           createdAt: { type: 'string', format: 'date-time' },
           adjustments: {
             type: 'object',

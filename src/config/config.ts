@@ -7,12 +7,9 @@ export type AppCheckMode = 'off' | 'monitor' | 'enforce';
 type Config = {
   port: number;
   nodeEnv: string;
-  openaiApiKey: string;
-  openaiBaseUrl: string;
-  openaiImageModel: string;
-  openaiImageQuality: string;
-  openaiModerationModel: string;
-  openaiTimeoutMs: number;
+  geminiApiKey: string;
+  geminiImageModel: string;
+  geminiTimeoutMs: number;
   dailyGenerationLimit: number;
   appCheckMode: AppCheckMode;
   firestoreEmulator: string;
@@ -28,13 +25,9 @@ function parseAppCheckMode(value: string | undefined): AppCheckMode {
 const config: Config = {
   port: Number(process.env.PORT) || 8080,
   nodeEnv: process.env.NODE_ENV || 'development',
-  openaiApiKey: process.env.OPENAI_API_KEY ?? '',
-  openaiBaseUrl: process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1',
-  openaiImageModel: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2.6-flare',
-  openaiImageQuality: process.env.OPENAI_IMAGE_QUALITY ?? 'low',
-  openaiModerationModel:
-    process.env.OPENAI_MODERATION_MODEL ?? 'omni-moderation-latest',
-  openaiTimeoutMs: Number(process.env.OPENAI_TIMEOUT_MS) || 90_000,
+  geminiApiKey: process.env.GEMINI_API_KEY ?? '',
+  geminiImageModel: process.env.GEMINI_IMAGE_MODEL ?? 'gemini-nano-banana-2.1',
+  geminiTimeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 50_000,
   dailyGenerationLimit: Number(process.env.DAILY_GENERATION_LIMIT) || 30,
   appCheckMode: parseAppCheckMode(process.env.APP_CHECK_MODE),
   firestoreEmulator: process.env.FIRESTORE_EMULATOR_HOST ?? '',

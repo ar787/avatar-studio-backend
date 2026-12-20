@@ -8,8 +8,8 @@ export const PROMPT_MAX_LENGTH = 500;
 
 /**
  * A starting list of franchise characters, brands, real people and explicit
- * terms. The OpenAI moderation model and the image model's own filter catch
- * what this misses; add terms here when reports show a gap.
+ * terms. Gemini's safety filters catch what this misses; add terms here
+ * when reports show a gap.
  */
 export const BLOCKED_TERMS: readonly string[] = [
   // Franchises, characters and brands.

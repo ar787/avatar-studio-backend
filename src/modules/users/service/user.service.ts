@@ -97,15 +97,19 @@ export const takeGenerationCredit = (
   };
 };
 
-/** Gives back a generation credit, and the daily slot if taken that day. */
+/**
+ * Gives back a generation credit, and the daily slot if it was taken that
+ * day and `releaseDailySlot` is set.
+ */
 export const returnGenerationCredit = (
   quota: GenerationQuota,
   reservedOn: string,
+  releaseDailySlot: boolean,
 ): GenerationQuota => ({
   ...quota,
   credits: quota.credits + 1,
   dailyCount:
-    quota.dailyDate === reservedOn
+    releaseDailySlot && quota.dailyDate === reservedOn
       ? Math.max(0, quota.dailyCount - 1)
       : quota.dailyCount,
 });
@@ -126,8 +130,9 @@ export const reserveGenerationCredit = async (
 export const refundGenerationCredit = async (
   userId: string,
   reservedOn: string,
+  { releaseDailySlot }: { releaseDailySlot: boolean },
 ) => {
   await usersRepository.runGenerationQuotaTransaction(userId, (quota) =>
-    returnGenerationCredit(quota, reservedOn),
+    returnGenerationCredit(quota, reservedOn, releaseDailySlot),
   );
 };
