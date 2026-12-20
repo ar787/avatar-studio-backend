@@ -764,6 +764,121 @@ const spec = {
         },
       },
     },
+
+    '/purchases/sync': {
+      post: {
+        tags: ['Purchases'],
+        summary: 'Add the credits of a purchase the app just made',
+        description:
+          "Looks the store transaction up in RevenueCat and grants the credit pack's credits once per transaction. The purchase must belong to the signed-in user. Answers 404 until RevenueCat has recorded the purchase; RevenueCat's webhook grants it later either way. A refunded purchase is recorded and grants nothing.",
+        security: [{ BearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['transactionId'],
+                properties: {
+                  transactionId: {
+                    type: 'string',
+                    description:
+                      "The store's transaction ID, such as the App Store transaction ID the RevenueCat SDK returns.",
+                    example: '2000000123456789',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description:
+              'The balance after the purchase. granted is false when the purchase was already granted or was refunded.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        credits: { type: 'integer', example: 65 },
+                        granted: { type: 'boolean' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '503': { $ref: '#/components/responses/ServiceUnavailable' },
+        },
+      },
+    },
+
+    '/webhooks/revenuecat': {
+      post: {
+        tags: ['Purchases'],
+        summary: 'Receive RevenueCat webhook events',
+        description:
+          'Called by RevenueCat, with REVENUECAT_WEBHOOK_AUTH as the Authorization header. NON_RENEWING_PURCHASE grants a credit pack, CANCELLATION takes a refunded pack back (never below a balance of 0), and REFUND_REVERSED returns it. Other events and products are acknowledged and ignored. Errors answer 500 so RevenueCat retries.',
+        security: [{ RevenueCatWebhook: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['event'],
+                properties: {
+                  api_version: { type: 'string', example: '1.0' },
+                  event: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      type: {
+                        type: 'string',
+                        example: 'NON_RENEWING_PURCHASE',
+                      },
+                      app_user_id: { type: 'string' },
+                      aliases: { type: 'array', items: { type: 'string' } },
+                      product_id: {
+                        type: 'string',
+                        example: 'com.avatarstudio.credits.60',
+                      },
+                      transaction_id: { type: 'string' },
+                      store: { type: 'string', example: 'APP_STORE' },
+                      environment: { type: 'string', example: 'PRODUCTION' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Event handled or ignored',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { success: { type: 'boolean' } },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
   },
   components: {
     responses: {
@@ -836,6 +951,13 @@ const spec = {
       },
     },
     securitySchemes: {
+      RevenueCatWebhook: {
+        type: 'apiKey',
+        in: 'header',
+        name: 'Authorization',
+        description:
+          'The Authorization value set for the webhook in RevenueCat (REVENUECAT_WEBHOOK_AUTH).',
+      },
       AppCheck: {
         type: 'apiKey',
         in: 'header',
