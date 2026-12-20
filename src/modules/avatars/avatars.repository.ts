@@ -1,7 +1,8 @@
 import { type File } from '@google-cloud/storage';
+import { FieldValue } from 'firebase-admin/firestore';
 import { db, bucket } from '@/config/firebase.js';
 import { generatedImageConverter } from './converter.js';
-import type { GeneratedImage } from './types.js';
+import type { AvatarReport, GeneratedImage } from './types.js';
 import config from '@/config/config.js';
 
 export const fetchPublicAvatarsRepo = async () => {
@@ -89,4 +90,35 @@ export const getAvatarById = async (avatarId: string, userId: string) => {
     .withConverter(generatedImageConverter)
     .get();
   return res.data();
+};
+
+export const copyFile = async (sourcePath: string, destinationPath: string) => {
+  await bucket.file(sourcePath).copy(bucket.file(destinationPath));
+};
+
+export const newReportId = () => db.collection('reports').doc().id;
+
+/**
+ * Saves a report in `reports/{reportId}` and marks the user's avatar as
+ * reported, in one batch.
+ */
+export const saveReport = async (
+  reportId: string,
+  report: AvatarReport,
+): Promise<void> => {
+  const batch = db.batch();
+  batch.set(db.collection('reports').doc(reportId), {
+    ...report,
+    status: 'open',
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  batch.update(
+    db
+      .collection('users')
+      .doc(report.userId)
+      .collection('generated-images')
+      .doc(report.avatarId),
+    { reported: true },
+  );
+  await batch.commit();
 };

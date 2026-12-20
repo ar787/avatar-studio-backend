@@ -2,36 +2,68 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
+  BadRequestError,
+  ContentPolicyError,
   InternalServerError,
   NotFoundError,
 } from '@/utils/errors/ApiErrors.js';
-import { imagenAPI } from '../providers/imagen.provider.js';
+import { generateImage } from '../providers/gemini.provider.js';
 import * as avatarRepo from '../avatars.repository.js';
 import * as avatarSharedService from './avatar-shared.service.js';
 import * as userService from '@/modules/users/service/user.service.js';
 import config from '@/config/config.js';
-import type { PresetType } from '../types.js';
-import { STYLE_TEMPLATES } from '../avatars.utils.js';
+import type { ImageExtension, PresetType } from '../types.js';
+import {
+  parseStyle,
+  REPORT_NOTE_MAX_LENGTH,
+  REPORT_REASONS,
+  STYLE_TEMPLATES,
+  type ReportReason,
+  type StyleTemplate,
+} from '../avatars.utils.js';
+import { validatePrompt } from '../prompt-policy.js';
 
-type StyleTemplate = keyof typeof STYLE_TEMPLATES;
+const EXTENSIONS: Readonly<Record<string, ImageExtension>> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+};
 
+/**
+ * Generates an avatar from a text prompt.
+ *
+ * The prompt is validated before a credit is taken. If generating or saving
+ * fails, the credit and the daily slot are given back. If Gemini's safety
+ * filters block the request, only the credit is given back, so blocked
+ * attempts still count toward the daily limit.
+ */
 export const generateImages = async (
-  prompt: string,
+  prompt: unknown,
   userId: string,
-  style?: StyleTemplate,
+  style?: unknown,
 ) => {
-  const remainingCredits = await userService.deductCredits(userId, 1);
+  const subject = validatePrompt(prompt);
+  const styleTemplate = parseStyle(style);
+
+  const day = userService.utcDay(new Date());
+  const remainingCredits = await userService.reserveGenerationCredit(
+    userId,
+    day,
+  );
 
   try {
-    const imageBuffers = await imagenAPI(buildAvatarPrompt(prompt, style));
+    const images = await generateImage(
+      buildAvatarPrompt(subject, styleTemplate),
+    );
 
-    if (imageBuffers.length === 0) {
+    if (images.length === 0) {
       throw new InternalServerError('AI failed to generate images');
     }
 
-    const uploadPromises = imageBuffers.map(async (buffer, idx) => {
+    const uploadPromises = images.map(async ({ bytes, mimeType }, idx) => {
       const name = `image-${Date.now()}-${idx}`;
-      const extension = 'png';
+      const extension = EXTENSIONS[mimeType] ?? 'png';
+      const contentType = EXTENSIONS[mimeType] ? mimeType : 'image/png';
       const storagePath = `users/${userId}/generated-avatars/${name}.${extension}`;
       const file = avatarRepo.getFileReference(storagePath);
       const downloadToken = uuidv4();
@@ -44,40 +76,116 @@ export const generateImages = async (
         downloadToken,
       );
 
-      await file.save(buffer, {
+      await file.save(bytes, {
         resumable: false,
-        contentType: 'image/png',
+        contentType,
         metadata: {
-          contentType: 'image/png',
+          contentType,
           contentDisposition: 'inline',
           metadata: {
             firebaseStorageDownloadTokens: downloadToken,
+            aiGenerated: 'true',
+            generator: config.geminiImageModel,
           },
         },
       });
 
-      await avatarRepo.addImageToLibrary(userId, {
+      const id = await avatarRepo.addImageToLibrary(userId, {
         url,
         storagePath,
         extension,
-        prompt,
+        prompt: subject,
+        style: styleTemplate,
+        aiGenerated: true,
+        generator: config.geminiImageModel,
         createdAt: FieldValue.serverTimestamp(),
       });
 
-      return url;
+      return { id, url };
     });
 
-    const generatedUrls = await Promise.all(uploadPromises);
+    const avatars = await Promise.all(uploadPromises);
 
     return {
-      generatedAvatarUrls: generatedUrls,
+      generatedAvatarUrls: avatars.map((avatar) => avatar.url),
+      avatars,
       remainingCredits,
       message: 'Images generated and stored successfully',
     };
   } catch (error) {
-    await userService.addCredits(userId, 1);
+    await userService
+      .refundGenerationCredit(userId, day, {
+        releaseDailySlot: !(error instanceof ContentPolicyError),
+      })
+      .catch((refundError: unknown) => {
+        // eslint-disable-next-line no-console
+        console.error('[avatars] could not refund a generation credit', {
+          userId,
+          error: String(refundError),
+        });
+      });
     throw error;
   }
+};
+
+const AVATAR_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+const isReportReason = (value: unknown): value is ReportReason =>
+  typeof value === 'string' &&
+  (REPORT_REASONS as readonly string[]).includes(value);
+
+/**
+ * Files a report about one of the user's generated avatars. A copy of the
+ * image is kept under `reports/` so the report stays useful if the user
+ * deletes the original.
+ */
+export const reportGeneratedAvatar = async (
+  userId: string,
+  avatarId: unknown,
+  reason: unknown,
+  note: unknown,
+) => {
+  if (typeof avatarId !== 'string' || !AVATAR_ID_PATTERN.test(avatarId)) {
+    throw new BadRequestError('avatarId is invalid');
+  }
+  if (!isReportReason(reason)) {
+    throw new BadRequestError(
+      `reason must be one of: ${REPORT_REASONS.join(', ')}`,
+    );
+  }
+  if (note !== undefined && note !== null && typeof note !== 'string') {
+    throw new BadRequestError('note must be text');
+  }
+  const trimmedNote = (note ?? '').trim();
+  if (Array.from(trimmedNote).length > REPORT_NOTE_MAX_LENGTH) {
+    throw new BadRequestError(
+      `note must be at most ${REPORT_NOTE_MAX_LENGTH} characters`,
+    );
+  }
+
+  const avatar = await avatarRepo.getAvatarById(avatarId, userId);
+  if (avatar === undefined) {
+    throw new NotFoundError(`avatar not found with id: ${avatarId}`);
+  }
+
+  const reportId = avatarRepo.newReportId();
+  let imagePath: string | null = `reports/${reportId}.${avatar.extension}`;
+  try {
+    await avatarRepo.copyFile(avatar.storagePath, imagePath);
+  } catch {
+    imagePath = null;
+  }
+
+  await avatarRepo.saveReport(reportId, {
+    userId,
+    avatarId,
+    reason,
+    note: trimmedNote,
+    prompt: avatar.prompt,
+    imagePath,
+  });
+
+  return { reportId };
 };
 
 export const getGeneratedAvatars = async (userId: string) => {
@@ -143,8 +251,8 @@ export const uploadEditedAvatar = async (
   }
 };
 
-function buildAvatarPrompt(userInput: string, style?: StyleTemplate) {
-  const styleLines = STYLE_TEMPLATES[style ?? 'none'];
+function buildAvatarPrompt(userInput: string, style: StyleTemplate) {
+  const styleLines = STYLE_TEMPLATES[style];
 
   return `
 Professional avatar portrait.
@@ -169,6 +277,9 @@ Background:
 - No objects
 
 Restrictions:
+- Original character design
+- No real people and no existing franchise characters
+- No nudity and no gore
 - No text
 - No watermark
 - No logo

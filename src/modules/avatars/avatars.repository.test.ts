@@ -12,6 +12,9 @@ import {
   getPermanentUrl,
   uploadImage,
   getAvatarById,
+  copyFile,
+  newReportId,
+  saveReport,
 } from './avatars.repository.js';
 import { TestFactory } from '@/test/factories.js';
 
@@ -228,5 +231,88 @@ describe('getAvatarById', () => {
     const result = await getAvatarById(id, 'other-user-id');
 
     expect(result).toBeUndefined();
+  });
+});
+
+describe('copyFile', () => {
+  const source = `users/${TEST_USER_ID}/generated-avatars/to-copy.png`;
+  const destination = 'reports/copied.png';
+
+  afterEach(async () => {
+    await bucket.file(source).delete({ ignoreNotFound: true });
+    await bucket.file(destination).delete({ ignoreNotFound: true });
+  });
+
+  it('copies the file to the new path', async () => {
+    await bucket.file(source).save(Buffer.from('png-bytes'));
+
+    await copyFile(source, destination);
+
+    const [contents] = await bucket.file(destination).download();
+    expect(contents.toString()).toBe('png-bytes');
+  });
+
+  it('rejects when the source is missing', async () => {
+    await expect(copyFile(source, destination)).rejects.toThrow();
+  });
+});
+
+describe('saveReport', () => {
+  let reportId = '';
+
+  afterEach(async () => {
+    await db.collection('reports').doc(reportId).delete();
+    await clearUserImages(TEST_USER_ID);
+  });
+
+  it('saves an open report and marks the avatar as reported', async () => {
+    const avatarId = await addImageToLibrary(TEST_USER_ID, makeImage());
+    reportId = newReportId();
+
+    await saveReport(reportId, {
+      userId: TEST_USER_ID,
+      avatarId,
+      reason: 'other',
+      note: 'looks wrong',
+      prompt: 'a cat',
+      imagePath: `reports/${reportId}.png`,
+    });
+
+    const report = (await db.collection('reports').doc(reportId).get()).data();
+    expect(report).toMatchObject({
+      userId: TEST_USER_ID,
+      avatarId,
+      reason: 'other',
+      note: 'looks wrong',
+      prompt: 'a cat',
+      imagePath: `reports/${reportId}.png`,
+      status: 'open',
+    });
+    expect(report?.createdAt).toBeDefined();
+    const avatar = await db
+      .collection('users')
+      .doc(TEST_USER_ID)
+      .collection('generated-images')
+      .doc(avatarId)
+      .get();
+    expect(avatar.get('reported')).toBe(true);
+  });
+
+  it('saves nothing when the avatar does not exist', async () => {
+    reportId = newReportId();
+
+    await expect(
+      saveReport(reportId, {
+        userId: TEST_USER_ID,
+        avatarId: 'missing-avatar',
+        reason: 'other',
+        note: '',
+        prompt: 'a cat',
+        imagePath: null,
+      }),
+    ).rejects.toThrow();
+
+    const report = await db.collection('reports').doc(reportId).get();
+    expect(report.exists).toBe(false);
   });
 });

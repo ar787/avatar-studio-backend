@@ -79,3 +79,53 @@ export const incrementCredits = async (userId: string, amount: number) => {
     credits: firestore.FieldValue.increment(amount),
   });
 };
+
+/** The fields of `users/{uid}` that decide whether a user can generate. */
+export type GenerationQuota = {
+  credits: number;
+  banned: boolean;
+  /** UTC day of `dailyCount`, as YYYY-MM-DD. */
+  dailyDate: string;
+  dailyCount: number;
+};
+
+const toCount = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
+export const readGenerationQuota = (
+  data: FirebaseFirestore.DocumentData | undefined,
+): GenerationQuota => ({
+  credits: toCount(data?.credits),
+  banned: data?.banned === true,
+  dailyDate: typeof data?.dailyDate === 'string' ? data.dailyDate : '',
+  dailyCount: toCount(data?.dailyCount),
+});
+
+/**
+ * Reads the user's quota, applies `updateFn` and writes the result in one
+ * transaction. Errors thrown by `updateFn` abort the transaction.
+ */
+export const runGenerationQuotaTransaction = (
+  userId: string,
+  updateFn: (quota: GenerationQuota) => GenerationQuota,
+) => {
+  const userRef = getUserRef(userId);
+
+  return db.runTransaction(async (transaction) => {
+    const userDoc = await transaction.get(userRef);
+
+    if (!userDoc.exists) {
+      throw new NotFoundError('User profile not found.');
+    }
+
+    const next = updateFn(readGenerationQuota(userDoc.data()));
+
+    transaction.update(userRef, {
+      credits: next.credits,
+      dailyDate: next.dailyDate,
+      dailyCount: next.dailyCount,
+    });
+
+    return next;
+  });
+};

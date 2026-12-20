@@ -108,13 +108,14 @@ export const generatedImages = async (
     if (!user) {
       return next(new UnauthorizedError('Unauthorized user'));
     }
-    if (!req.body.prompt?.trim()) {
+    const { prompt, style } = req.body ?? {};
+    if (typeof prompt !== 'string' || !prompt.trim()) {
       throw new BadRequestError('prompt is required');
     }
     const result = await avatarGeneratorService.generateImages(
-      req.body.prompt,
+      prompt,
       user.uid,
-      req.body.style,
+      style,
     );
     res.status(HttpStatusCode.OK).json({ success: true, data: result });
   } catch (error) {
@@ -173,6 +174,29 @@ export const saveEditedAvatar = async (
       success: true,
       data: { avatar: newAvatar, remainingCredits },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const reportAvatar = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const userId = req.user?.uid;
+    if (!userId) {
+      throw new UnauthorizedError('User not authorized');
+    }
+    const { reason, note } = req.body ?? {};
+    const result = await avatarGeneratorService.reportGeneratedAvatar(
+      userId,
+      req.params.avatarId,
+      reason,
+      note,
+    );
+    res.status(HttpStatusCode.CREATED).json({ success: true, data: result });
   } catch (error) {
     next(error);
   }
