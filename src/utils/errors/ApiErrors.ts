@@ -31,6 +31,41 @@ export class FileTooLargeError extends BaseError {
   }
 }
 
+/** The prompt or the generated image was refused by the content rules. */
+export class ContentPolicyError extends BaseError {
+  constructor(message: string) {
+    super(
+      'ContentPolicyError',
+      HttpStatusCode.UNPROCESSABLE_ENTITY,
+      true,
+      message,
+    );
+  }
+}
+
+export class TooManyRequestsError extends BaseError {
+  constructor(message: string) {
+    super(
+      'TooManyRequestsError',
+      HttpStatusCode.TOO_MANY_REQUESTS,
+      true,
+      message,
+    );
+  }
+}
+
+/** An upstream service (such as the image provider) failed or timed out. */
+export class ServiceUnavailableError extends BaseError {
+  constructor(message: string = 'Service temporarily unavailable') {
+    super(
+      'ServiceUnavailableError',
+      HttpStatusCode.SERVICE_UNAVAILABLE,
+      true,
+      message,
+    );
+  }
+}
+
 export class InternalServerError extends BaseError {
   constructor(message: string = 'Internal Server Error') {
     super(

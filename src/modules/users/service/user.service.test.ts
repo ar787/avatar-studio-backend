@@ -20,6 +20,9 @@ const mockRunUpdateCreditTransaction = vi.hoisted(() =>
 const mockIncrementCredits = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 );
+const mockRunGenerationQuotaTransaction = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+);
 
 vi.mock('../user.repository.js', () => ({
   getUserProfileData: mockGetUserProfileData,
@@ -28,6 +31,7 @@ vi.mock('../user.repository.js', () => ({
   uploadImage: mockUploadImage,
   runUpdateCreditTransaction: mockRunUpdateCreditTransaction,
   incrementCredits: mockIncrementCredits,
+  runGenerationQuotaTransaction: mockRunGenerationQuotaTransaction,
 }));
 
 vi.mock('uuid', () => ({ v4: () => 'test-token-uuid' }));
@@ -36,6 +40,7 @@ vi.mock('@/config/config.js', () => ({
   default: {
     firebaseStorageBucket: 'test-bucket',
     storageBaseUrl: 'https://firebasestorage.googleapis.com/v0/b',
+    dailyGenerationLimit: 2,
   },
 }));
 
@@ -45,8 +50,18 @@ import {
   uploadAvatar,
   deductCredits,
   addCredits,
+  utcDay,
+  takeGenerationCredit,
+  returnGenerationCredit,
+  reserveGenerationCredit,
+  refundGenerationCredit,
 } from './user.service.js';
-import { NotFoundError, ForbiddenError } from '@/utils/errors/ApiErrors.js';
+import type { GenerationQuota } from '../user.repository.js';
+import {
+  NotFoundError,
+  ForbiddenError,
+  TooManyRequestsError,
+} from '@/utils/errors/ApiErrors.js';
 
 // ── getUserProfile ─────────────────────────────────────────────────────────
 
@@ -244,4 +259,148 @@ describe('addCredits', () => {
 
     await expect(addCredits('user-123', 5)).rejects.toThrow('write failed');
   });
+});
+
+// ── generation quota ───────────────────────────────────────────────────────
+
+const TODAY = '2026-12-17';
+
+const quota = (overrides: Partial<GenerationQuota> = {}): GenerationQuota => ({
+  credits: 3,
+  banned: false,
+  dailyDate: TODAY,
+  dailyCount: 0,
+  ...overrides,
+});
+
+describe('utcDay', () => {
+  it('formats the UTC day, not the local one', () => {
+    expect(utcDay(new Date('2026-12-17T23:30:00-05:00'))).toBe('2026-12-18');
+  });
+});
+
+describe('takeGenerationCredit', () => {
+  it('takes a credit and counts the generation for today', () => {
+    expect(takeGenerationCredit(quota(), TODAY, 2)).toEqual(
+      quota({ credits: 2, dailyCount: 1 }),
+    );
+  });
+
+  it('starts a new daily count on a new day', () => {
+    const next = takeGenerationCredit(
+      quota({ dailyDate: '2026-12-16', dailyCount: 2 }),
+      TODAY,
+      2,
+    );
+
+    expect(next).toEqual(quota({ credits: 2, dailyCount: 1 }));
+  });
+
+  it('refuses blocked accounts', () => {
+    expect(() =>
+      takeGenerationCredit(quota({ banned: true }), TODAY, 2),
+    ).toThrow(ForbiddenError);
+  });
+
+  it('checks the daily limit before credits', () => {
+    expect(() =>
+      takeGenerationCredit(quota({ credits: 0, dailyCount: 2 }), TODAY, 2),
+    ).toThrow(TooManyRequestsError);
+  });
+
+  it('refuses users without credits with the message the web app expects', () => {
+    expect(() => takeGenerationCredit(quota({ credits: 0 }), TODAY, 2)).toThrow(
+      new ForbiddenError('Insufficient credits.'),
+    );
+  });
+});
+
+describe('returnGenerationCredit', () => {
+  it('returns the credit and the daily slot on the same day', () => {
+    const taken = takeGenerationCredit(quota(), TODAY, 2);
+
+    expect(returnGenerationCredit(taken, TODAY, true)).toEqual(quota());
+  });
+
+  it('returns only the credit when the daily slot is kept', () => {
+    const taken = takeGenerationCredit(quota(), TODAY, 2);
+
+    expect(returnGenerationCredit(taken, TODAY, false)).toEqual(
+      quota({ dailyDate: TODAY, dailyCount: 1 }),
+    );
+  });
+
+  it('returns only the credit after the day has changed', () => {
+    expect(
+      returnGenerationCredit(
+        quota({ credits: 1, dailyCount: 1 }),
+        '2026-12-16',
+        true,
+      ),
+    ).toEqual(quota({ credits: 2, dailyCount: 1 }));
+  });
+
+  it('never makes the daily count negative', () => {
+    expect(returnGenerationCredit(quota(), TODAY, true).dailyCount).toBe(0);
+  });
+});
+
+describe('reserveGenerationCredit and refundGenerationCredit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRunGenerationQuotaTransaction.mockImplementation(
+      async (_userId: unknown, fn: unknown) =>
+        (fn as (q: GenerationQuota) => GenerationQuota)(quota()),
+    );
+  });
+
+  it('applies the configured daily limit and returns the credits left', async () => {
+    const credits = await reserveGenerationCredit('user-123', TODAY);
+
+    expect(credits).toBe(2);
+    expect(mockRunGenerationQuotaTransaction).toHaveBeenCalledWith(
+      'user-123',
+      expect.any(Function),
+    );
+  });
+
+  it('refuses when the configured daily limit is reached', async () => {
+    mockRunGenerationQuotaTransaction.mockImplementation(
+      async (_userId: unknown, fn: unknown) =>
+        (fn as (q: GenerationQuota) => GenerationQuota)(
+          quota({ dailyCount: 2 }),
+        ),
+    );
+
+    await expect(reserveGenerationCredit('user-123', TODAY)).rejects.toThrow(
+      TooManyRequestsError,
+    );
+  });
+
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])(
+    'refunds through the same transaction (releaseDailySlot: %s)',
+    async (releaseDailySlot, dailyCount) => {
+      mockRunGenerationQuotaTransaction.mockImplementation(
+        async (_userId: unknown, fn: unknown) =>
+          (fn as (q: GenerationQuota) => GenerationQuota)(
+            quota({ credits: 2, dailyDate: TODAY, dailyCount: 1 }),
+          ),
+      );
+
+      await refundGenerationCredit('user-123', TODAY, { releaseDailySlot });
+
+      expect(mockRunGenerationQuotaTransaction).toHaveBeenCalledWith(
+        'user-123',
+        expect.any(Function),
+      );
+      const result: unknown =
+        await mockRunGenerationQuotaTransaction.mock.results[0]?.value;
+      expect(result).toEqual(
+        quota({ credits: 3, dailyDate: TODAY, dailyCount }),
+      );
+    },
+  );
 });

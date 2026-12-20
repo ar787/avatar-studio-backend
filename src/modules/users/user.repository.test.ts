@@ -10,9 +10,11 @@ import {
   getUserRef,
   runUpdateCreditTransaction,
   incrementCredits,
+  readGenerationQuota,
+  runGenerationQuotaTransaction,
 } from './user.repository.js';
 import { userProfileConverter } from './converter.js';
-import { NotFoundError } from '@/utils/errors/ApiErrors.js';
+import { ForbiddenError, NotFoundError } from '@/utils/errors/ApiErrors.js';
 import { TestFactory } from '@/test/factories.js';
 
 const TEST_USER_ID = TestFactory.USER_ID;
@@ -192,5 +194,90 @@ describe('incrementCredits', () => {
 
     const doc = await getUserProfileData(TEST_USER_ID);
     expect(doc.data()?.credits).toBe(3);
+  });
+});
+
+// ── readGenerationQuota ────────────────────────────────────────────────────
+
+describe('readGenerationQuota', () => {
+  it('treats missing or malformed fields as zero and not banned', () => {
+    expect(readGenerationQuota({ credits: '5', banned: 'yes' })).toEqual({
+      credits: 0,
+      banned: false,
+      dailyDate: '',
+      dailyCount: 0,
+    });
+    expect(readGenerationQuota(undefined).credits).toBe(0);
+  });
+});
+
+// ── runGenerationQuotaTransaction ──────────────────────────────────────────
+
+describe('runGenerationQuotaTransaction', () => {
+  beforeEach(() => createUser(TEST_USER_ID, { credits: 4 }));
+  afterEach(() => deleteUser(TEST_USER_ID));
+
+  it('writes the updated quota and keeps the rest of the profile', async () => {
+    const next = await runGenerationQuotaTransaction(TEST_USER_ID, (q) => ({
+      ...q,
+      credits: q.credits - 1,
+      dailyDate: '2026-12-17',
+      dailyCount: q.dailyCount + 1,
+    }));
+
+    expect(next).toEqual({
+      credits: 3,
+      banned: false,
+      dailyDate: '2026-12-17',
+      dailyCount: 1,
+    });
+    const stored = (await getUserRef(TEST_USER_ID).get()).data();
+    expect(stored).toMatchObject({
+      credits: 3,
+      dailyDate: '2026-12-17',
+      dailyCount: 1,
+      displayName: BASE_PROFILE.displayName,
+    });
+  });
+
+  it('reads the banned flag set on the profile', async () => {
+    await getUserRef(TEST_USER_ID).update({ banned: true });
+
+    const next = await runGenerationQuotaTransaction(TEST_USER_ID, (q) => q);
+
+    expect(next.banned).toBe(true);
+  });
+
+  it('writes nothing when the update throws', async () => {
+    await expect(
+      runGenerationQuotaTransaction(TEST_USER_ID, () => {
+        throw new ForbiddenError('Insufficient credits.');
+      }),
+    ).rejects.toThrow(ForbiddenError);
+
+    const stored = (await getUserRef(TEST_USER_ID).get()).data();
+    expect(stored?.credits).toBe(4);
+    expect(stored?.dailyCount).toBeUndefined();
+  });
+
+  it('throws NotFoundError for a missing user', async () => {
+    await expect(
+      runGenerationQuotaTransaction('does-not-exist', (q) => q),
+    ).rejects.toThrow(NotFoundError);
+  });
+
+  it('never lets concurrent generations overspend', async () => {
+    await getUserRef(TEST_USER_ID).update({ credits: 2 });
+    const take = () =>
+      runGenerationQuotaTransaction(TEST_USER_ID, (q) => {
+        if (q.credits < 1) throw new ForbiddenError('Insufficient credits.');
+        return { ...q, credits: q.credits - 1 };
+      });
+
+    const results = await Promise.allSettled([take(), take(), take(), take()]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+    const stored = (await getUserRef(TEST_USER_ID).get()).data();
+    expect(stored?.credits).toBe(0);
   });
 });

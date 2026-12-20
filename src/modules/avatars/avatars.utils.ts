@@ -40,7 +40,60 @@ export const STYLE_TEMPLATES = {
     '- Dramatic chiaroscuro lighting with warm golden tones',
     '- Fine craquelure and painterly canvas depth',
   ].join('\n'),
+  toon: [
+    '- 3D cartoon character render',
+    '- Soft studio lighting',
+    '- Playful, slightly exaggerated proportions',
+    '- Smooth materials and saturated colors',
+  ].join('\n'),
+  pixel: [
+    '- Pixel art',
+    '- Limited color palette',
+    '- Crisp, clearly visible square pixels',
+    '- No anti-aliasing or blur',
+  ].join('\n'),
+  darkFantasy: [
+    '- Dark fantasy illustration',
+    '- Moody, painterly atmosphere',
+    '- Low-key lighting with deep shadows',
+    '- Muted palette with a single accent color',
+  ].join('\n'),
+  neon: [
+    '- Neon cyberpunk illustration',
+    '- Glowing magenta and cyan rim light',
+    '- Dark background',
+    '- High contrast',
+  ].join('\n'),
 } as const;
+
+export type StyleTemplate = keyof typeof STYLE_TEMPLATES;
+
+export const isStyleTemplate = (value: unknown): value is StyleTemplate =>
+  typeof value === 'string' && Object.hasOwn(STYLE_TEMPLATES, value);
+
+/** Returns the requested style, 'none' when it is missing, or throws. */
+export const parseStyle = (value: unknown): StyleTemplate => {
+  if (value === undefined || value === null || value === '') return 'none';
+  if (!isStyleTemplate(value)) {
+    throw new BadRequestError(
+      `style must be one of: ${Object.keys(STYLE_TEMPLATES).join(', ')}`,
+    );
+  }
+  return value;
+};
+
+/** Reasons a user can give when reporting a generated avatar. */
+export const REPORT_REASONS = [
+  'sexual',
+  'violent',
+  'hateful',
+  'real_person_or_character',
+  'other',
+] as const;
+
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export const REPORT_NOTE_MAX_LENGTH = 500;
 
 export const parseAdjustments = (
   adjustmentsStr: string,

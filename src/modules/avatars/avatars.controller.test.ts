@@ -24,6 +24,9 @@ const mockGeneratorGetStream = vi.hoisted(() =>
 const mockUploadEditedAvatar = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 );
+const mockReportGeneratedAvatar = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+);
 const mockAddUploadedAvatarToAlbum = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 );
@@ -38,6 +41,7 @@ vi.mock('./service/avatar-generator.service.js', () => ({
   getGeneratedAvatars: mockGetGeneratedAvatars,
   getAvatarStream: mockGeneratorGetStream,
   uploadEditedAvatar: mockUploadEditedAvatar,
+  reportGeneratedAvatar: mockReportGeneratedAvatar,
 }));
 
 vi.mock('@/modules/albums/service/albums.service.js', () => ({
@@ -69,7 +73,21 @@ vi.mock('@/middlewares/verifyAuthToken.middleware.js', () => ({
   },
 }));
 
+// App Check is covered by its own middleware tests.
+vi.mock('@/middlewares/verifyAppCheck.middleware.js', () => ({
+  verifyAppCheckHandler: (_: unknown, __: unknown, next: unknown) => {
+    (next as () => void)();
+  },
+}));
+
 import avatarRouter from './avatars.routes.js';
+import {
+  ContentPolicyError,
+  ForbiddenError,
+  NotFoundError,
+  ServiceUnavailableError,
+  TooManyRequestsError,
+} from '@/utils/errors/ApiErrors.js';
 import { errorHandler } from '@/middlewares/error.middleware.js';
 
 // ── test app ───────────────────────────────────────────────────────────────
@@ -194,6 +212,91 @@ describe('POST /api/v1/avatars', () => {
       .send({ prompt: 'a cat' });
 
     expect(res.status).toBe(HttpStatusCode.INTERNAL_SERVER_ERROR);
+  });
+  it.each([
+    ['missing', {}],
+    ['blank', { prompt: '   ' }],
+    ['not text', { prompt: 42 }],
+  ])(
+    'responds 400 without calling the service when the prompt is %s',
+    async (_, body) => {
+      const res = await request(app)
+        .post('/api/v1/avatars')
+        .set(AUTH)
+        .send(body);
+
+      expect(res.status).toBe(HttpStatusCode.BAD_REQUEST);
+      expect(res.body.message).toBe('prompt is required');
+      expect(mockGenerateImages).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [new ContentPolicyError('blocked'), 422, 'ContentPolicyError'],
+    [new TooManyRequestsError('limit'), 429, 'TooManyRequestsError'],
+    [new ForbiddenError('Insufficient credits.'), 403, 'ForbiddenError'],
+    [new ServiceUnavailableError('down'), 503, 'ServiceUnavailableError'],
+  ])('maps %s to its status code', async (error, status, name) => {
+    mockGenerateImages.mockRejectedValue(error);
+
+    const res = await request(app)
+      .post('/api/v1/avatars')
+      .set(AUTH)
+      .send({ prompt: 'a cat' });
+
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({
+      success: false,
+      status: name,
+      message: error.message,
+    });
+  });
+});
+
+describe('POST /api/v1/avatars/library/:avatarId/report', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('responds 401 when no user is authenticated', async () => {
+    const res = await request(app)
+      .post('/api/v1/avatars/library/avatar-1/report')
+      .send({ reason: 'other' });
+
+    expect(res.status).toBe(HttpStatusCode.UNAUTHORIZED);
+    expect(mockReportGeneratedAvatar).not.toHaveBeenCalled();
+  });
+
+  it('responds 201 with the report id', async () => {
+    mockReportGeneratedAvatar.mockResolvedValue({ reportId: 'report-1' });
+
+    const res = await request(app)
+      .post('/api/v1/avatars/library/avatar-1/report')
+      .set(AUTH)
+      .send({ reason: 'violent', note: 'too gory' });
+
+    expect(res.status).toBe(HttpStatusCode.CREATED);
+    expect(res.body).toEqual({
+      success: true,
+      data: { reportId: 'report-1' },
+    });
+    expect(mockReportGeneratedAvatar).toHaveBeenCalledWith(
+      TestFactory.CONTROLLER_UID,
+      'avatar-1',
+      'violent',
+      'too gory',
+    );
+  });
+
+  it('responds 404 when the avatar does not exist', async () => {
+    mockReportGeneratedAvatar.mockRejectedValue(new NotFoundError('nope'));
+
+    const res = await request(app)
+      .post('/api/v1/avatars/library/missing/report')
+      .set(AUTH)
+      .send({ reason: 'other' });
+
+    expect(res.status).toBe(HttpStatusCode.NOT_FOUND);
   });
 });
 

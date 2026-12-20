@@ -1,9 +1,12 @@
 rules_version = '2';
 
 service cloud.firestore {
+  // The public avatar catalog. Clients only read it; the backend and the
+  // createAvatarDoc function write it with the Admin SDK, which skips rules.
   match /databases/{database}/documents/avatars {
     match /{document=**} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if false;
     }
   }
 
