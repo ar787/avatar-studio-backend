@@ -1,6 +1,5 @@
 import {
   FinishReason,
-  GoogleGenAI,
   HarmBlockThreshold,
   HarmCategory,
   Modality,
@@ -9,6 +8,7 @@ import {
 } from '@google/genai';
 
 import config from '@/config/config.js';
+import { gemini } from '@/config/gemini.js';
 import {
   ContentPolicyError,
   ServiceUnavailableError,
@@ -53,23 +53,6 @@ const BLOCKED_FINISH_REASONS: ReadonlySet<string> = new Set([
   FinishReason.IMAGE_RECITATION,
 ]);
 
-let client: GoogleGenAI | undefined;
-
-/**
- * One client for the process. Retries are off: a retried image request can
- * be billed twice, and the app already offers Try again.
- */
-const gemini = () => {
-  client ??= new GoogleGenAI({
-    apiKey: config.geminiApiKey,
-    httpOptions: {
-      timeout: config.geminiTimeoutMs,
-      retryOptions: { attempts: 1 },
-    },
-  });
-  return client;
-};
-
 const describe = (error: unknown) =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
@@ -79,22 +62,40 @@ const isBlocked = (response: GenerateContentResponse) => {
   return finishReason !== undefined && BLOCKED_FINISH_REASONS.has(finishReason);
 };
 
+export type ImageOptions = {
+  aspectRatio?: '1:1' | '9:16';
+  /** A picture that the prompt refers to, such as a character to keep. */
+  reference?: GeneratedImage;
+};
+
 /**
- * Generates one square image with a Gemini image model (Nano Banana).
- * A refusal by Gemini's safety system becomes ContentPolicyError; a failed
- * request becomes ServiceUnavailableError, so the client can offer a retry.
+ * Generates one image with a Gemini image model (Nano Banana), square unless
+ * `aspectRatio` says otherwise. A refusal by Gemini's safety system becomes
+ * ContentPolicyError; a failed request becomes ServiceUnavailableError, so
+ * the client can offer a retry.
  */
 export const generateImage = async (
   prompt: string,
+  { aspectRatio = '1:1', reference }: ImageOptions = {},
 ): Promise<GeneratedImage[]> => {
   let response: GenerateContentResponse;
   try {
     response = await gemini().models.generateContent({
       model: config.geminiImageModel,
-      contents: prompt,
+      contents: reference
+        ? [
+            {
+              inlineData: {
+                data: reference.bytes.toString('base64'),
+                mimeType: reference.mimeType,
+              },
+            },
+            { text: prompt },
+          ]
+        : prompt,
       config: {
         responseModalities: [Modality.IMAGE],
-        imageConfig: { aspectRatio: '1:1', imageSize: '1K' },
+        imageConfig: { aspectRatio, imageSize: '1K' },
         safetySettings: SAFETY_SETTINGS,
       },
     });
@@ -102,13 +103,13 @@ export const generateImage = async (
     // eslint-disable-next-line no-console
     console.warn('[gemini] request failed:', describe(error));
     throw new ServiceUnavailableError(
-      'Avatar generation is temporarily unavailable. Please try again.',
+      'Image generation is temporarily unavailable. Please try again.',
     );
   }
 
   if (isBlocked(response)) {
     throw new ContentPolicyError(
-      'This avatar was blocked by the safety filter. Try a different description.',
+      'This image was blocked by the safety filter. Try a different description.',
     );
   }
 

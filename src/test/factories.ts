@@ -12,6 +12,7 @@
  */
 
 import type { Album, AlbumAvatar } from '@/modules/albums/types.js';
+import type { Artwork, ArtworkMedia } from '@/modules/artworks/types.js';
 import type { GeneratedImage } from '@/modules/avatars/types.js';
 import type { UserProfile } from '@/modules/users/types.js';
 import type { CreditPurchase } from '@/modules/purchases/types.js';
@@ -146,6 +147,49 @@ export class TestFactory {
       storagePath: `users/${userId}/generated-avatars/img.png`,
       extension: 'png',
       createdAt: new Date(),
+      ...overrides,
+    };
+  }
+
+  // ── Artwork ────────────────────────────────────────────────────────────────
+
+  /** Builds the media of an artwork that is ready. */
+  static artworkMedia(): ArtworkMedia {
+    const file = (name: string) => ({
+      path: `users/test/artworks/art-1/${name}`,
+      url: `https://storage.example.com/${name}`,
+      bytes: 1000,
+    });
+    return {
+      picture: file('picture.jpg'),
+      source: file('source.mp4'),
+      preview: file('preview.mp4'),
+      poster: file('poster.jpg'),
+      pieces: [
+        { ...file('main.gif'), id: 'main', width: 506, height: 800 },
+        { ...file('side.gif'), id: 'side', width: 100, height: 800 },
+        { ...file('featured.gif'), id: 'featured', width: 630, height: 945 },
+      ],
+    };
+  }
+
+  /** Builds a queued artwork that cost 6 credits. */
+  static artwork(overrides: Partial<Artwork> = {}): Artwork {
+    return {
+      id: 'art-1',
+      status: 'queued',
+      prompt: 'A knight rests at a campfire. Smoke rises.',
+      style: 'pixel',
+      avatarId: null,
+      price: 6,
+      reservedOn: new Date().toISOString().slice(0, 10),
+      failure: null,
+      media: null,
+      aiGenerated: true,
+      generators: { picture: 'picture-model', video: 'video-model' },
+      reported: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
       ...overrides,
     };
   }

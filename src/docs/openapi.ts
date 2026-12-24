@@ -125,7 +125,7 @@ const spec = {
         tags: ['Users'],
         summary: 'Delete the account',
         description:
-          'Deletes the profile, credits, generated avatars, albums, uploaded pictures, reports and the Firebase sign-in. Purchase records stay without the user ID. Safe to call again after a failure.',
+          'Deletes the profile, credits, generated avatars, artworks, albums, uploaded pictures, reports and the Firebase sign-in. Purchase records stay without the user ID. Safe to call again after a failure.',
         security: [{ BearerAuth: [] }],
         responses: {
           '200': {
@@ -804,6 +804,274 @@ const spec = {
       },
     },
 
+    '/artworks/settings': {
+      get: {
+        tags: ['Artworks'],
+        summary: 'Get the settings of the create screen',
+        description:
+          'The price and the limits of a new artwork, so the app shows the current values. No auth required.',
+        responses: {
+          '200': {
+            description: 'Settings',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        isCreateAvailable: {
+                          type: 'boolean',
+                          description: 'False when ARTWORK_JOBS is off.',
+                        },
+                        price: { type: 'integer', example: 6 },
+                        promptMaxLength: { type: 'integer', example: 300 },
+                        styles: {
+                          type: 'array',
+                          items: { $ref: '#/components/schemas/ArtworkStyle' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+
+    '/artworks': {
+      post: {
+        tags: ['Artworks'],
+        summary: 'Create a new animated artwork for Steam',
+        description:
+          "Checks the prompt, takes the credits (ARTWORK_PRICE) and answers at once with status queued. A background job makes the artwork in about one minute: a picture (GEMINI_IMAGE_MODEL), a 3-second loop (GEMINI_VIDEO_MODEL) and the files. Read the state from /artworks/library/{artworkId}. When a step fails, the status becomes failed and the credits are given back. A prompt that is blocked here (422) costs nothing. When Gemini's safety filters block the artwork later, the credits are given back, but the attempt counts toward the daily limit.",
+        security: [{ BearerAuth: [], AppCheck: [] }, { BearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['prompt', 'style'],
+                properties: {
+                  prompt: {
+                    type: 'string',
+                    maxLength: 300,
+                    description: 'What the picture shows and what moves.',
+                    example:
+                      'A knight rests at a campfire. The fire flickers and smoke rises.',
+                  },
+                  style: { $ref: '#/components/schemas/ArtworkStyle' },
+                  avatarId: {
+                    type: 'string',
+                    description:
+                      "One of the user's generated avatars. The artwork shows the same character.",
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '202': {
+            description: 'The artwork is in the queue',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        artwork: { $ref: '#/components/schemas/Artwork' },
+                        remainingCredits: { type: 'integer' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '422': { $ref: '#/components/responses/ContentPolicy' },
+          '429': { $ref: '#/components/responses/TooManyRequests' },
+          '503': { $ref: '#/components/responses/ServiceUnavailable' },
+        },
+      },
+    },
+
+    '/artworks/library': {
+      get: {
+        tags: ['Artworks'],
+        summary: "Get the user's artworks, newest first",
+        description:
+          'Contains all states. An artwork without progress for 15 minutes becomes failed, and the credits are given back.',
+        security: [{ BearerAuth: [] }],
+        responses: {
+          '200': {
+            description: "The user's artworks",
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: {
+                      type: 'array',
+                      items: { $ref: '#/components/schemas/Artwork' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+
+    '/artworks/library/{artworkId}': {
+      get: {
+        tags: ['Artworks'],
+        summary: 'Get one artwork and its state',
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'artworkId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', example: 'Zx81kd02LmQ' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'The artwork',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: { $ref: '#/components/schemas/Artwork' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/NotFound' },
+        },
+      },
+    },
+
+    '/artworks/library/{artworkId}/report': {
+      post: {
+        tags: ['Artworks'],
+        summary: 'Report an artwork',
+        description:
+          'Files a report in the reports collection for review and marks the artwork as reported. A copy of the first frame is kept under reports/ in Cloud Storage.',
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'artworkId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', example: 'Zx81kd02LmQ' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: {
+                  reason: {
+                    type: 'string',
+                    enum: [
+                      'sexual',
+                      'violent',
+                      'hateful',
+                      'real_person_or_character',
+                      'other',
+                    ],
+                  },
+                  note: { type: 'string', maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Report filed',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      properties: { reportId: { type: 'string' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/NotFound' },
+        },
+      },
+    },
+
+    '/internal/artworks/run': {
+      post: {
+        tags: ['Artworks'],
+        summary: 'Make a queued artwork (Cloud Tasks only)',
+        description:
+          'Cloud Tasks calls this URL with a Google-signed token of ARTWORK_TASKS_SERVICE_ACCOUNT. The answer comes when the artwork is ready or failed. A second call for the same artwork does nothing.',
+        security: [{ BearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  data: {
+                    type: 'object',
+                    required: ['userId', 'artworkId'],
+                    properties: {
+                      userId: { type: 'string' },
+                      artworkId: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Done, or nothing to do' },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+
     '/purchases/sync': {
       post: {
         tags: ['Purchases'],
@@ -1052,6 +1320,67 @@ const spec = {
           },
           generator: { type: 'string', example: 'gpt-image-2.6-flare' },
           style: { $ref: '#/components/schemas/StyleTemplate' },
+        },
+      },
+      ArtworkStyle: {
+        type: 'string',
+        enum: ['oilPainting', 'anime', 'toon', 'pixel', 'darkFantasy', 'neon'],
+      },
+      Artwork: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', example: 'Zx81kd02LmQ' },
+          status: {
+            type: 'string',
+            enum: ['queued', 'making', 'ready', 'failed'],
+          },
+          prompt: { type: 'string' },
+          style: { $ref: '#/components/schemas/ArtworkStyle' },
+          avatarId: { type: 'string', nullable: true },
+          price: {
+            type: 'integer',
+            description: 'Credits paid. They are given back on failure.',
+            example: 6,
+          },
+          failure: {
+            type: 'string',
+            nullable: true,
+            enum: ['blocked', 'unavailable', 'error', null],
+            description:
+              'Set when status is failed. blocked: the safety filter refused the artwork, so the user must change the prompt.',
+          },
+          aiGenerated: { type: 'boolean', example: true },
+          createdAt: { type: 'string', format: 'date-time' },
+          media: {
+            type: 'object',
+            nullable: true,
+            description: 'Set when status is ready.',
+            properties: {
+              previewUrl: {
+                type: 'string',
+                description: 'MP4 loop, 630 x 946, no sound.',
+              },
+              posterUrl: {
+                type: 'string',
+                description: 'JPEG, the first frame of the loop.',
+              },
+              pieces: {
+                type: 'array',
+                description:
+                  'GIF files for Steam, each below 5 MB. main and side are for the Artwork Showcase, featured is for the Featured Artwork Showcase.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', enum: ['main', 'side', 'featured'] },
+                    url: { type: 'string' },
+                    bytes: { type: 'integer', example: 1800000 },
+                    width: { type: 'integer', example: 506 },
+                    height: { type: 'integer', example: 800 },
+                  },
+                },
+              },
+            },
+          },
         },
       },
       Album: {

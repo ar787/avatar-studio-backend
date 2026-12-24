@@ -22,6 +22,7 @@ const purchaseRef = (uid: string) =>
   db.collection('purchases').doc(purchaseOf(uid).transactionId);
 const filesOf = (uid: string) => [
   `users/${uid}/generated-avatars/img.png`,
+  `users/${uid}/artworks/artwork-1/preview.mp4`,
   `users/${uid}/profile-pictures/picture`,
   `reports/report-${uid}.png`,
 ];
@@ -32,6 +33,10 @@ async function createAccount(uid: string) {
     .collection('generated-images')
     .doc('image-1')
     .set(TestFactory.generatedImage(uid));
+  await userRef(uid)
+    .collection('artworks')
+    .doc('artwork-1')
+    .set(TestFactory.artwork());
   const albumRef = userRef(uid).collection('albums').doc('album-1');
   await albumRef.set(TestFactory.albumData(uid));
   await albumRef
@@ -54,6 +59,7 @@ async function documentsOf(uid: string) {
   const refs = {
     profile: userRef(uid),
     image: userRef(uid).collection('generated-images').doc('image-1'),
+    artwork: userRef(uid).collection('artworks').doc('artwork-1'),
     album,
     albumAvatar: album.collection('avatars').doc('avatar-1'),
     report: reportRef(uid),
@@ -116,6 +122,7 @@ describe('deleteAccount', () => {
     expect(await documentsOf(OTHER_USER_ID)).toEqual([
       'profile',
       'image',
+      'artwork',
       'album',
       'albumAvatar',
       'report',

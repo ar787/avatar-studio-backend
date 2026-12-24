@@ -61,9 +61,74 @@ export const BLOCKED_TERMS: readonly string[] = [
   'sailor moon',
   'barbie',
   'lego',
+  'counter strike',
+  'counterstrike',
+  'csgo',
+  'cs go',
+  'cs 2',
+  'cs2',
+  'dota',
+  'half life 2',
+  'gordon freeman',
+  'team fortress',
+  'left 4 dead',
+  'gabe newell',
+  'witcher',
+  'geralt',
+  'yennefer',
+  'ciri',
+  'elden ring',
+  'dark souls',
+  'bloodborne',
+  'sekiro',
+  'skyrim',
+  'elder scrolls',
+  'baldurs gate',
+  'baldur s gate',
+  'league of legends',
+  'valorant',
+  'overwatch',
+  'call of duty',
+  'apex legends',
+  'pubg',
+  'grand theft auto',
+  'gta',
+  'red dead redemption',
+  'cyberpunk 2077',
+  'warcraft',
+  'warhammer',
+  'final fantasy',
+  'sephiroth',
+  'kratos',
+  'resident evil',
+  'silent hill',
+  'pyramid head',
+  'metal gear',
+  'solid snake',
+  'assassins creed',
+  'assassin s creed',
+  'lara croft',
+  'tomb raider',
+  'master chief',
+  'doom slayer',
+  'doomguy',
+  'mortal kombat',
+  'tekken',
+  'hollow knight',
+  'undertale',
+  'cuphead',
+  'attack on titan',
+  'jujutsu kaisen',
+  'tanjiro',
+  'hatsune miku',
+  'totoro',
+  'studio ghibli',
+  'gandalf',
+  'lord of the rings',
   'nintendo',
   'playstation',
   'xbox',
+  'valve logo',
   'steam logo',
   'discord logo',
   'apple logo',
@@ -123,7 +188,10 @@ const isControlCharacter = (char: string) => {
  * throws when it is not text, too short or too long (BadRequestError), or
  * names a blocked term (ContentPolicyError).
  */
-export const validatePrompt = (raw: unknown): string => {
+export const validatePrompt = (
+  raw: unknown,
+  maxLength = PROMPT_MAX_LENGTH,
+): string => {
   if (typeof raw !== 'string') {
     throw new BadRequestError('prompt is required');
   }
@@ -139,9 +207,9 @@ export const validatePrompt = (raw: unknown): string => {
   if (length === 0) {
     throw new BadRequestError('prompt is required');
   }
-  if (length < PROMPT_MIN_LENGTH || length > PROMPT_MAX_LENGTH) {
+  if (length < PROMPT_MIN_LENGTH || length > maxLength) {
     throw new BadRequestError(
-      `prompt must be ${PROMPT_MIN_LENGTH} to ${PROMPT_MAX_LENGTH} characters`,
+      `prompt must be ${PROMPT_MIN_LENGTH} to ${maxLength} characters`,
     );
   }
 

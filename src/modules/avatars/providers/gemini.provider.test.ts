@@ -73,6 +73,32 @@ describe('generateImage', () => {
     });
   });
 
+  it('sends a reference picture before the prompt and keeps the shape', async () => {
+    mockGenerateContent.mockResolvedValue(respond([imagePart('jpeg')]));
+
+    await generateImage('the same wolf', {
+      aspectRatio: '9:16',
+      reference: { bytes: Buffer.from('wolf'), mimeType: 'image/webp' },
+    });
+
+    expect(mockGenerateContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contents: [
+          {
+            inlineData: {
+              data: Buffer.from('wolf').toString('base64'),
+              mimeType: 'image/webp',
+            },
+          },
+          { text: 'the same wolf' },
+        ],
+        config: expect.objectContaining({
+          imageConfig: { aspectRatio: '9:16', imageSize: '1K' },
+        }),
+      }),
+    );
+  });
+
   it('creates one client with the API key, a timeout and no retries', async () => {
     mockGenerateContent.mockResolvedValue(respond([imagePart('a')]));
 

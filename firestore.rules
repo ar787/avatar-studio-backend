@@ -10,6 +10,14 @@ service cloud.firestore {
     }
   }
 
+  // The ready-made Steam artworks. The backend writes them.
+  match /databases/{database}/documents/artworks {
+    match /{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+
   match /databases/{database}/documents {
     match /{document=**} {
       allow read, write: if false;
