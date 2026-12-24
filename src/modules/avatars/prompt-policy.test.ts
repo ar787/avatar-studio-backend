@@ -29,6 +29,9 @@ describe('validatePrompt', () => {
     'a supersonic jet pilot cat',
     'a knight in shining armor',
     'a sloth wearing sunglasses',
+    'an angel with a halo in half light',
+    'steam rises from an old valve',
+    'a red dead tree next to a street fighter',
   ])('allows "%s"', (prompt) => {
     expect(validatePrompt(prompt)).toBe(prompt);
   });
@@ -40,6 +43,10 @@ describe('validatePrompt', () => {
     'a nude statue',
     'Pokémon trainer',
     'sonic the hedgehog',
+    'Counter-Strike agent with a knife',
+    'a DOTA 2 hero',
+    'Geralt of Rivia in the rain',
+    "Baldur's Gate party",
   ])('blocks "%s"', (prompt) => {
     expect(() => validatePrompt(prompt)).toThrow(ContentPolicyError);
   });
@@ -52,6 +59,13 @@ describe('validatePrompt', () => {
     ['too long', 'a'.repeat(PROMPT_MAX_LENGTH + 1)],
   ])('rejects a prompt that is %s', (_, prompt) => {
     expect(() => validatePrompt(prompt)).toThrow(BadRequestError);
+  });
+
+  it('uses the maximum length that the caller gives', () => {
+    expect(validatePrompt('a'.repeat(300), 300)).toHaveLength(300);
+    expect(() => validatePrompt('a'.repeat(301), 300)).toThrow(
+      new BadRequestError('prompt must be 3 to 300 characters'),
+    );
   });
 
   it('counts emoji as one character each', () => {

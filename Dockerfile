@@ -1,5 +1,8 @@
 FROM node:20-alpine
 
+# ffmpeg and gifsicle make the files of an artwork.
+RUN apk add --no-cache ffmpeg gifsicle
+
 WORKDIR /app
 
 COPY package*.json ./

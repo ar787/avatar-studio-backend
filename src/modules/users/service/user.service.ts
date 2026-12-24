@@ -69,13 +69,15 @@ export const addCredits = async (userId: string, amount: number) => {
 export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
 
 /**
- * Takes one credit for an avatar generation. The daily limit is checked
- * before credits, because buying credits does not help a user who hit it.
+ * Takes the credits for one generation: 1 for an avatar, more for an
+ * artwork. The daily limit is checked before credits, because buying credits
+ * does not help a user who hit it.
  */
 export const takeGenerationCredit = (
   quota: GenerationQuota,
   today: string,
   dailyLimit: number,
+  price = 1,
 ): GenerationQuota => {
   if (quota.banned) {
     throw new ForbiddenError('This account can no longer generate avatars.');
@@ -86,28 +88,29 @@ export const takeGenerationCredit = (
       'Daily generation limit reached. Try again tomorrow.',
     );
   }
-  if (quota.credits < 1) {
+  if (quota.credits < price) {
     throw new ForbiddenError('Insufficient credits.');
   }
   return {
     ...quota,
-    credits: quota.credits - 1,
+    credits: quota.credits - price,
     dailyDate: today,
     dailyCount: usedToday + 1,
   };
 };
 
 /**
- * Gives back a generation credit, and the daily slot if it was taken that
+ * Gives back the credits of a generation, and the daily slot if it was taken that
  * day and `releaseDailySlot` is set.
  */
 export const returnGenerationCredit = (
   quota: GenerationQuota,
   reservedOn: string,
   releaseDailySlot: boolean,
+  price = 1,
 ): GenerationQuota => ({
   ...quota,
-  credits: quota.credits + 1,
+  credits: quota.credits + price,
   dailyCount:
     releaseDailySlot && quota.dailyDate === reservedOn
       ? Math.max(0, quota.dailyCount - 1)

@@ -14,11 +14,10 @@ import * as userService from '@/modules/users/service/user.service.js';
 import config from '@/config/config.js';
 import type { ImageExtension, PresetType } from '../types.js';
 import {
+  isDocumentId,
+  parseReport,
   parseStyle,
-  REPORT_NOTE_MAX_LENGTH,
-  REPORT_REASONS,
   STYLE_TEMPLATES,
-  type ReportReason,
   type StyleTemplate,
 } from '../avatars.utils.js';
 import { validatePrompt } from '../prompt-policy.js';
@@ -132,12 +131,6 @@ export const generateImages = async (
   }
 };
 
-const AVATAR_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-
-const isReportReason = (value: unknown): value is ReportReason =>
-  typeof value === 'string' &&
-  (REPORT_REASONS as readonly string[]).includes(value);
-
 /**
  * Files a report about one of the user's generated avatars. A copy of the
  * image is kept under `reports/` so the report stays useful if the user
@@ -149,23 +142,10 @@ export const reportGeneratedAvatar = async (
   reason: unknown,
   note: unknown,
 ) => {
-  if (typeof avatarId !== 'string' || !AVATAR_ID_PATTERN.test(avatarId)) {
+  if (!isDocumentId(avatarId)) {
     throw new BadRequestError('avatarId is invalid');
   }
-  if (!isReportReason(reason)) {
-    throw new BadRequestError(
-      `reason must be one of: ${REPORT_REASONS.join(', ')}`,
-    );
-  }
-  if (note !== undefined && note !== null && typeof note !== 'string') {
-    throw new BadRequestError('note must be text');
-  }
-  const trimmedNote = (note ?? '').trim();
-  if (Array.from(trimmedNote).length > REPORT_NOTE_MAX_LENGTH) {
-    throw new BadRequestError(
-      `note must be at most ${REPORT_NOTE_MAX_LENGTH} characters`,
-    );
-  }
+  const report = parseReport(reason, note);
 
   const avatar = await avatarRepo.getAvatarById(avatarId, userId);
   if (avatar === undefined) {
@@ -183,8 +163,7 @@ export const reportGeneratedAvatar = async (
   await avatarRepo.saveReport(reportId, {
     userId,
     avatarId,
-    reason,
-    note: trimmedNote,
+    ...report,
     prompt: avatar.prompt,
     imagePath,
   });
