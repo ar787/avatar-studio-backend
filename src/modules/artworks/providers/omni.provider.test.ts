@@ -1,19 +1,10 @@
-import { writeFile } from 'node:fs/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockCreate = vi.hoisted(() => vi.fn());
-const mockDownload = vi.hoisted(() =>
-  vi.fn<(params: { file: string; downloadPath: string }) => Promise<void>>(),
-);
-const mockWait = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock('@/config/gemini.js', () => ({
-  gemini: () => ({
-    interactions: { create: mockCreate },
-    files: { download: mockDownload },
-  }),
+  gemini: () => ({ interactions: { create: mockCreate } }),
 }));
-vi.mock('node:timers/promises', () => ({ setTimeout: mockWait }));
 
 import config from '@/config/config.js';
 import {
@@ -23,8 +14,7 @@ import {
 import { generateLoop } from './omni.provider.js';
 
 const PICTURE = { bytes: Buffer.from('picture'), mimeType: 'image/jpeg' };
-const URI =
-  'https://generativelanguage.googleapis.com/v1beta/files/abc:download';
+const VIDEO = Buffer.from('mp4-bytes');
 
 /** An error as the SDK throws it: the response body is in `error`. */
 const apiError = (body: unknown) =>
@@ -34,18 +24,15 @@ const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockDownload.mockImplementation(({ downloadPath }) =>
-    writeFile(downloadPath, 'mp4-bytes'),
-  );
 });
 
 describe('generateLoop', () => {
   it('sends the picture as the first and the last frame', async () => {
-    mockCreate.mockResolvedValue({ output_video: { uri: URI } });
+    mockCreate.mockResolvedValue({
+      output_video: { data: VIDEO.toString('base64') },
+    });
 
-    await expect(generateLoop(PICTURE, 'Smoke rises.')).resolves.toEqual(
-      Buffer.from('mp4-bytes'),
-    );
+    await expect(generateLoop(PICTURE, 'Smoke rises.')).resolves.toEqual(VIDEO);
 
     const image = {
       type: 'image',
@@ -61,7 +48,6 @@ describe('generateLoop', () => {
           aspect_ratio: '9:16',
           resolution: '720p',
           duration: '3s',
-          delivery: 'uri',
         },
         store: false,
       },
@@ -70,40 +56,6 @@ describe('generateLoop', () => {
         retries: { strategy: 'none' },
       },
     );
-    expect(mockDownload).toHaveBeenCalledWith(
-      expect.objectContaining({ file: URI }),
-    );
-  });
-
-  it('uses the video in the answer when there is one', async () => {
-    mockCreate.mockResolvedValue({
-      output_video: { data: Buffer.from('inline').toString('base64') },
-    });
-
-    await expect(generateLoop(PICTURE, 'Smoke rises.')).resolves.toEqual(
-      Buffer.from('inline'),
-    );
-    expect(mockDownload).not.toHaveBeenCalled();
-  });
-
-  it('waits until the video can be downloaded', async () => {
-    mockCreate.mockResolvedValue({ output_video: { uri: URI } });
-    mockDownload.mockRejectedValueOnce(new Error('file is not active'));
-
-    await expect(generateLoop(PICTURE, 'Smoke rises.')).resolves.toEqual(
-      Buffer.from('mp4-bytes'),
-    );
-    expect(mockWait).toHaveBeenCalledTimes(1);
-  });
-
-  it('stops when the video never becomes ready', async () => {
-    mockCreate.mockResolvedValue({ output_video: { uri: URI } });
-    mockDownload.mockRejectedValue(new Error('file is not active'));
-
-    await expect(generateLoop(PICTURE, 'Smoke rises.')).rejects.toThrow(
-      ServiceUnavailableError,
-    );
-    expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
   it.each([
