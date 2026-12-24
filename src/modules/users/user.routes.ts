@@ -22,7 +22,8 @@ const router = Router();
 router.use(verifyAuthTokenHandler);
 router
   .get('/profile', userController.getUserProfile)
-  .patch('/profile', userController.updateProfile);
+  .patch('/profile', userController.updateProfile)
+  .delete('/profile', userController.deleteProfile);
 
 router.patch(
   '/profile/image',

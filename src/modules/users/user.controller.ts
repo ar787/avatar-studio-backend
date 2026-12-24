@@ -1,5 +1,6 @@
 import { type NextFunction, type Request, type Response } from 'express';
 import * as userService from './service/user.service.js';
+import { deleteAccount } from './service/account-deletion.service.js';
 import { HttpStatusCode } from '@/utils/httpStatusCodes.js';
 import type { UserProfile } from './types.js';
 import {
@@ -74,6 +75,28 @@ export const updateProfileImage = async (
 
     const { message, picture } = await userService.uploadAvatar(userId, file);
     res.status(HttpStatusCode.OK).json({ success: true, message, picture });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteProfile = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const userId = req.user?.uid;
+
+    if (!userId) {
+      throw new UnauthorizedError('User ID not found in request');
+    }
+
+    await deleteAccount(userId);
+    res.status(HttpStatusCode.OK).json({
+      success: true,
+      message: 'Account deleted successfully',
+    });
   } catch (error) {
     next(error);
   }

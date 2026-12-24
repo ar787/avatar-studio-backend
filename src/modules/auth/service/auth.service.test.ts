@@ -22,13 +22,23 @@ const BASE_USER = TestFactory.authUser('test-uid');
 describe('initializeUser', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('creates the profile and returns isNew:true when the user does not exist yet', async () => {
+  it('creates the profile with 5 free credits and returns isNew:true when the user does not exist yet', async () => {
     mockFindByUserId.mockResolvedValue(false);
     mockCreateUserProfile.mockResolvedValue(undefined);
 
     const result = await initializeUser(BASE_USER);
 
-    expect(mockCreateUserProfile).toHaveBeenCalledWith(BASE_USER);
+    expect(mockCreateUserProfile).toHaveBeenCalledWith(BASE_USER, 5);
+    expect(result).toEqual({ isNew: true });
+  });
+
+  it('gives no free credits after an earlier account was deleted', async () => {
+    mockFindByUserId.mockResolvedValue(false);
+    mockCreateUserProfile.mockResolvedValue(undefined);
+
+    const result = await initializeUser(BASE_USER, { hadAccount: true });
+
+    expect(mockCreateUserProfile).toHaveBeenCalledWith(BASE_USER, 0);
     expect(result).toEqual({ isNew: true });
   });
 

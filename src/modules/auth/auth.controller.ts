@@ -14,7 +14,10 @@ export const createUserDocument = async (
       return next(new UnauthorizedError('User not authorized'));
     }
 
-    const { isNew } = await authService.initializeUser(user);
+    const body = req.body as { hadAccount?: unknown } | undefined;
+    const { isNew } = await authService.initializeUser(user, {
+      hadAccount: body?.hadAccount === true,
+    });
     if (!isNew) {
       return res.status(HttpStatusCode.OK).json({
         success: true,

@@ -122,3 +122,21 @@ export const saveReport = async (
   );
   await batch.commit();
 };
+
+/** Deletes the reports a user sent, with their copies of the images. */
+export const deleteUserReports = async (userId: string): Promise<void> => {
+  const snapshot = await db
+    .collection('reports')
+    .where('userId', '==', userId)
+    .get();
+
+  await Promise.all(
+    snapshot.docs.map(async (doc) => {
+      const imagePath: unknown = doc.data().imagePath;
+      if (typeof imagePath === 'string' && imagePath !== '') {
+        await bucket.file(imagePath).delete({ ignoreNotFound: true });
+      }
+      await doc.ref.delete();
+    }),
+  );
+};
