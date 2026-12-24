@@ -14,6 +14,7 @@
 import type { Album, AlbumAvatar } from '@/modules/albums/types.js';
 import type { GeneratedImage } from '@/modules/avatars/types.js';
 import type { UserProfile } from '@/modules/users/types.js';
+import type { CreditPurchase } from '@/modules/purchases/types.js';
 
 export class TestFactory {
   // ── Shared user IDs ────────────────────────────────────────────────────────
@@ -32,6 +33,9 @@ export class TestFactory {
 
   /** UID value injected via x-test-uid in all controller integration tests. */
   static readonly CONTROLLER_UID = 'user-123';
+
+  /** Used in purchases repository integration tests. */
+  static readonly PURCHASES_USER_ID = 'test-purchases-user';
 
   // ── Controller test helpers ────────────────────────────────────────────────
 
@@ -83,6 +87,42 @@ export class TestFactory {
       createdAt: new Date(),
       credits: 100,
       ...overrides,
+    };
+  }
+
+  // ── Purchases ──────────────────────────────────────────────────────────────
+
+  /** Builds a 20-credit App Store purchase for the purchases tests. */
+  static creditPurchase(
+    overrides: Partial<CreditPurchase> = {},
+  ): CreditPurchase {
+    return {
+      transactionId: '2000000123456789',
+      uid: TestFactory.PURCHASES_USER_ID,
+      productId: 'com.avatarstudio.credits.20',
+      credits: 20,
+      store: 'app_store',
+      environment: 'production',
+      ...overrides,
+    };
+  }
+
+  /** Builds a RevenueCat webhook body (`{ api_version, event }`). */
+  static revenueCatWebhookBody(event: Record<string, unknown> = {}) {
+    return {
+      api_version: '1.0',
+      event: {
+        id: 'event-1',
+        type: 'NON_RENEWING_PURCHASE',
+        app_user_id: TestFactory.CONTROLLER_UID,
+        original_app_user_id: TestFactory.CONTROLLER_UID,
+        aliases: [TestFactory.CONTROLLER_UID],
+        product_id: 'com.avatarstudio.credits.60',
+        transaction_id: '2000000999',
+        store: 'APP_STORE',
+        environment: 'PRODUCTION',
+        ...event,
+      },
     };
   }
 

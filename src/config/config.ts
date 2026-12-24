@@ -16,6 +16,10 @@ type Config = {
   firebaseProjectId: string;
   firebaseStorageBucket: string;
   storageBaseUrl: string;
+  revenueCatApiKey: string;
+  revenueCatProjectId: string;
+  revenueCatWebhookAuth: string;
+  revenueCatTimeoutMs: number;
 };
 
 function parseAppCheckMode(value: string | undefined): AppCheckMode {
@@ -37,6 +41,10 @@ const config: Config = {
     process.env.NODE_ENV === 'development'
       ? `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b`
       : `https://firebasestorage.googleapis.com/v0/b`,
+  revenueCatApiKey: process.env.REVENUECAT_API_KEY ?? '',
+  revenueCatProjectId: process.env.REVENUECAT_PROJECT_ID ?? '',
+  revenueCatWebhookAuth: process.env.REVENUECAT_WEBHOOK_AUTH ?? '',
+  revenueCatTimeoutMs: Number(process.env.REVENUECAT_TIMEOUT_MS) || 10_000,
 };
 
 export default config;
