@@ -4,13 +4,37 @@ dotenv.config();
 
 export type AppCheckMode = 'off' | 'monitor' | 'enforce';
 
+/**
+ * How artworks are made after `POST /artworks` answers:
+ * - `off` (default): new artworks are refused with 503.
+ * - `inline`: in this process, for local development only. Cloud Run stops
+ *   the CPU after a response, so the work would not finish there.
+ * - `tasks`: by Cloud Tasks, which calls `/internal/artworks/run`.
+ */
+export type ArtworkJobsMode = 'off' | 'inline' | 'tasks';
+
 type Config = {
   port: number;
   nodeEnv: string;
   geminiApiKey: string;
   geminiImageModel: string;
   geminiTimeoutMs: number;
+  geminiVideoModel: string;
+  geminiVideoTimeoutMs: number;
   dailyGenerationLimit: number;
+  artworkPrice: number;
+  artworkJobs: ArtworkJobsMode;
+  artworkTasksQueue: string;
+  artworkTasksLocation: string;
+  /** Full URL of `/internal/artworks/run` on the Cloud Run service. */
+  artworkTasksUrl: string;
+  /**
+   * The service account that signs the calls from Cloud Tasks. It must be
+   * the account that the Cloud Run service itself uses.
+   */
+  artworkTasksServiceAccount: string;
+  ffmpegPath: string;
+  gifsiclePath: string;
   appCheckMode: AppCheckMode;
   firestoreEmulator: string;
   firebaseProjectId: string;
@@ -26,13 +50,27 @@ function parseAppCheckMode(value: string | undefined): AppCheckMode {
   return value === 'off' || value === 'enforce' ? value : 'monitor';
 }
 
+function parseArtworkJobsMode(value: string | undefined): ArtworkJobsMode {
+  return value === 'inline' || value === 'tasks' ? value : 'off';
+}
+
 const config: Config = {
   port: Number(process.env.PORT) || 8080,
   nodeEnv: process.env.NODE_ENV || 'development',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiImageModel: process.env.GEMINI_IMAGE_MODEL ?? 'gemini-nano-banana-2.1',
   geminiTimeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 50_000,
+  geminiVideoModel: process.env.GEMINI_VIDEO_MODEL ?? 'gemini-omni-1.2-flash',
+  geminiVideoTimeoutMs: Number(process.env.GEMINI_VIDEO_TIMEOUT_MS) || 150_000,
   dailyGenerationLimit: Number(process.env.DAILY_GENERATION_LIMIT) || 30,
+  artworkPrice: Number(process.env.ARTWORK_PRICE) || 6,
+  artworkJobs: parseArtworkJobsMode(process.env.ARTWORK_JOBS),
+  artworkTasksQueue: process.env.ARTWORK_TASKS_QUEUE ?? 'artworks',
+  artworkTasksLocation: process.env.ARTWORK_TASKS_LOCATION ?? 'europe-west1',
+  artworkTasksUrl: process.env.ARTWORK_TASKS_URL ?? '',
+  artworkTasksServiceAccount: process.env.ARTWORK_TASKS_SERVICE_ACCOUNT ?? '',
+  ffmpegPath: process.env.FFMPEG_PATH ?? 'ffmpeg',
+  gifsiclePath: process.env.GIFSICLE_PATH ?? 'gifsicle',
   appCheckMode: parseAppCheckMode(process.env.APP_CHECK_MODE),
   firestoreEmulator: process.env.FIRESTORE_EMULATOR_HOST ?? '',
   firebaseStorageBucket: process.env.FIREBASE_STORAGE_BUCKET ?? '',

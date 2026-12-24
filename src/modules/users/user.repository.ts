@@ -102,6 +102,30 @@ export const readGenerationQuota = (
   dailyCount: toCount(data?.dailyCount),
 });
 
+/** Reads the user's quota in a transaction, before any write. */
+export const getGenerationQuota = async (
+  transaction: FirebaseFirestore.Transaction,
+  userId: string,
+): Promise<GenerationQuota> => {
+  const userDoc = await transaction.get(getUserRef(userId));
+  if (!userDoc.exists) {
+    throw new NotFoundError('User profile not found.');
+  }
+  return readGenerationQuota(userDoc.data());
+};
+
+export const setGenerationQuota = (
+  transaction: FirebaseFirestore.Transaction,
+  userId: string,
+  quota: GenerationQuota,
+) => {
+  transaction.update(getUserRef(userId), {
+    credits: quota.credits,
+    dailyDate: quota.dailyDate,
+    dailyCount: quota.dailyCount,
+  });
+};
+
 /**
  * Reads the user's quota, applies `updateFn` and writes the result in one
  * transaction. Errors thrown by `updateFn` abort the transaction.
@@ -109,33 +133,18 @@ export const readGenerationQuota = (
 export const runGenerationQuotaTransaction = (
   userId: string,
   updateFn: (quota: GenerationQuota) => GenerationQuota,
-) => {
-  const userRef = getUserRef(userId);
-
-  return db.runTransaction(async (transaction) => {
-    const userDoc = await transaction.get(userRef);
-
-    if (!userDoc.exists) {
-      throw new NotFoundError('User profile not found.');
-    }
-
-    const next = updateFn(readGenerationQuota(userDoc.data()));
-
-    transaction.update(userRef, {
-      credits: next.credits,
-      dailyDate: next.dailyDate,
-      dailyCount: next.dailyCount,
-    });
-
+) =>
+  db.runTransaction(async (transaction) => {
+    const next = updateFn(await getGenerationQuota(transaction, userId));
+    setGenerationQuota(transaction, userId, next);
     return next;
   });
-};
 
-/** Deletes `users/{uid}` with its generated images and albums. */
+/** Deletes `users/{uid}` with its generated images, artworks and albums. */
 export const deleteUserDocuments = (userId: string) =>
   db.recursiveDelete(getUserRef(userId));
 
-/** Deletes all files of the user: generated avatars and profile pictures. */
+/** Deletes all files of the user: avatars, artworks and profile pictures. */
 export const deleteUserFiles = async (userId: string): Promise<void> => {
   await bucket.deleteFiles({ prefix: `users/${userId}/`, force: true });
 };

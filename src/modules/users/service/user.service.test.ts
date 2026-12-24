@@ -315,6 +315,27 @@ describe('takeGenerationCredit', () => {
   });
 });
 
+describe('generations that cost more than one credit', () => {
+  it('takes the price but only one daily slot', () => {
+    expect(takeGenerationCredit(quota({ credits: 8 }), TODAY, 2, 6)).toEqual(
+      quota({ credits: 2, dailyCount: 1 }),
+    );
+  });
+
+  it('refuses users who have some credits but not enough', () => {
+    expect(() =>
+      takeGenerationCredit(quota({ credits: 5 }), TODAY, 2, 6),
+    ).toThrow(new ForbiddenError('Insufficient credits.'));
+  });
+
+  it('returns the full price', () => {
+    const before = quota({ credits: 6 });
+    const taken = takeGenerationCredit(before, TODAY, 2, 6);
+
+    expect(returnGenerationCredit(taken, TODAY, true, 6)).toEqual(before);
+  });
+});
+
 describe('returnGenerationCredit', () => {
   it('returns the credit and the daily slot on the same day', () => {
     const taken = takeGenerationCredit(quota(), TODAY, 2);

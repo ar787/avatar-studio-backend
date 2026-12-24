@@ -82,7 +82,7 @@ export const parseStyle = (value: unknown): StyleTemplate => {
   return value;
 };
 
-/** Reasons a user can give when reporting a generated avatar. */
+/** Reasons a user can give when reporting a generated avatar or artwork. */
 export const REPORT_REASONS = [
   'sexual',
   'violent',
@@ -94,6 +94,37 @@ export const REPORT_REASONS = [
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
 export const REPORT_NOTE_MAX_LENGTH = 500;
+
+const isReportReason = (value: unknown): value is ReportReason =>
+  typeof value === 'string' &&
+  (REPORT_REASONS as readonly string[]).includes(value);
+
+/** Returns the reason and the trimmed note of a report, or throws. */
+export const parseReport = (
+  reason: unknown,
+  note: unknown,
+): { reason: ReportReason; note: string } => {
+  if (!isReportReason(reason)) {
+    throw new BadRequestError(
+      `reason must be one of: ${REPORT_REASONS.join(', ')}`,
+    );
+  }
+  if (note !== undefined && note !== null && typeof note !== 'string') {
+    throw new BadRequestError('note must be text');
+  }
+  const trimmedNote = (note ?? '').trim();
+  if (Array.from(trimmedNote).length > REPORT_NOTE_MAX_LENGTH) {
+    throw new BadRequestError(
+      `note must be at most ${REPORT_NOTE_MAX_LENGTH} characters`,
+    );
+  }
+  return { reason, note: trimmedNote };
+};
+
+const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+export const isDocumentId = (value: unknown): value is string =>
+  typeof value === 'string' && DOCUMENT_ID_PATTERN.test(value);
 
 export const parseAdjustments = (
   adjustmentsStr: string,
