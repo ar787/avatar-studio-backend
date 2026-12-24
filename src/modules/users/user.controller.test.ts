@@ -16,6 +16,14 @@ const mockUploadAvatar = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 );
 
+const mockDeleteAccount = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+);
+
+vi.mock('./service/account-deletion.service.js', () => ({
+  deleteAccount: mockDeleteAccount,
+}));
+
 vi.mock('./service/user.service.js', () => ({
   getUserProfile: mockGetUserProfile,
   renameUser: mockRenameUser,
@@ -207,6 +215,40 @@ describe('PATCH /api/v1/users/profile/image', () => {
         filename: 'avatar.png',
         contentType: 'image/png',
       });
+
+    expect(res.status).toBe(HttpStatusCode.INTERNAL_SERVER_ERROR);
+  });
+});
+
+// ── DELETE /profile ────────────────────────────────────────────────────────
+
+describe('DELETE /api/v1/users/profile', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('responds 401 and deletes nothing when no user is authenticated', async () => {
+    const res = await request(app).delete('/api/v1/users/profile');
+
+    expect(res.status).toBe(HttpStatusCode.UNAUTHORIZED);
+    expect(mockDeleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('deletes the account of the signed-in user and responds 200', async () => {
+    mockDeleteAccount.mockResolvedValue(undefined);
+
+    const res = await request(app).delete('/api/v1/users/profile').set(AUTH);
+
+    expect(mockDeleteAccount).toHaveBeenCalledWith(TestFactory.CONTROLLER_UID);
+    expect(res.status).toBe(HttpStatusCode.OK);
+    expect(res.body).toEqual({
+      success: true,
+      message: 'Account deleted successfully',
+    });
+  });
+
+  it('responds 500 when the deletion fails', async () => {
+    mockDeleteAccount.mockRejectedValue(new Error('storage down'));
+
+    const res = await request(app).delete('/api/v1/users/profile').set(AUTH);
 
     expect(res.status).toBe(HttpStatusCode.INTERNAL_SERVER_ERROR);
   });

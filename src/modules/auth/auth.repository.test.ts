@@ -19,14 +19,14 @@ describe('createUserProfile', () => {
   afterEach(() => deleteUser(TEST_UID));
 
   it('creates the document at users/{uid}', async () => {
-    await createUserProfile(BASE_USER);
+    await createUserProfile(BASE_USER, 5);
 
     const doc = await db.collection('users').doc(TEST_UID).get();
     expect(doc.exists).toBe(true);
   });
 
   it('stores the correct email, displayName, emailVerified and picture', async () => {
-    await createUserProfile(BASE_USER);
+    await createUserProfile(BASE_USER, 5);
 
     const data = (await db.collection('users').doc(TEST_UID).get()).data();
     expect(data?.['email']).toBe('test@gmail.com');
@@ -35,17 +35,20 @@ describe('createUserProfile', () => {
     expect(data?.['picture']).toBe('http://test_picture');
   });
 
-  it('always sets isPremium=false and credits=5 regardless of input', async () => {
-    await createUserProfile(BASE_USER);
+  it.each([0, 5])(
+    'sets isPremium=false and the given credits (%i)',
+    async (credits) => {
+      await createUserProfile(BASE_USER, credits);
 
-    const data = (await db.collection('users').doc(TEST_UID).get()).data();
-    expect(data?.['isPremium']).toBe(false);
-    expect(data?.['credits']).toBe(5);
-  });
+      const data = (await db.collection('users').doc(TEST_UID).get()).data();
+      expect(data?.['isPremium']).toBe(false);
+      expect(data?.['credits']).toBe(credits);
+    },
+  );
 
   it('stores a createdAt timestamp', async () => {
     const before = Date.now();
-    await createUserProfile(BASE_USER);
+    await createUserProfile(BASE_USER, 5);
     const after = Date.now();
 
     const data = (await db.collection('users').doc(TEST_UID).get()).data();
@@ -58,6 +61,7 @@ describe('createUserProfile', () => {
   it('falls back to the normalized email name when displayName is empty', async () => {
     await createUserProfile(
       TestFactory.authUser(TEST_UID, { displayName: '' }),
+      5,
     );
 
     const data = (await db.collection('users').doc(TEST_UID).get()).data();
@@ -71,7 +75,7 @@ describe('createUserProfile', () => {
 
 describe('findByUserId', () => {
   beforeEach(async () => {
-    await createUserProfile(BASE_USER);
+    await createUserProfile(BASE_USER, 5);
   });
   afterEach(() => deleteUser(TEST_UID));
 

@@ -15,6 +15,23 @@ const spec = {
         description:
           'Creates a Firestore user document on first sign-in. Idempotent — safe to call on every login.',
         security: [{ BearerAuth: [] }],
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  hadAccount: {
+                    type: 'boolean',
+                    description:
+                      'True when this person deleted an earlier account. The new profile then starts with 0 credits.',
+                  },
+                },
+              },
+            },
+          },
+        },
         responses: {
           '200': {
             description: 'User already exists',
@@ -97,6 +114,28 @@ const spec = {
                     success: { type: 'boolean' },
                     message: { type: 'string' },
                   },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+      delete: {
+        tags: ['Users'],
+        summary: 'Delete the account',
+        description:
+          'Deletes the profile, credits, generated avatars, albums, uploaded pictures, reports and the Firebase sign-in. Purchase records stay without the user ID. Safe to call again after a failure.',
+        security: [{ BearerAuth: [] }],
+        responses: {
+          '200': {
+            description: 'Account deleted',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/SuccessMessage' },
+                example: {
+                  success: true,
+                  message: 'Account deleted successfully',
                 },
               },
             },
