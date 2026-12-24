@@ -37,6 +37,9 @@ export class TestFactory {
   /** Used in purchases repository integration tests. */
   static readonly PURCHASES_USER_ID = 'test-purchases-user';
 
+  /** Used in account deletion integration tests. */
+  static readonly DELETED_USER_ID = 'test-deleted-user';
+
   // ── Controller test helpers ────────────────────────────────────────────────
 
   /**

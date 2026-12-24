@@ -1,3 +1,4 @@
+import admin from 'firebase-admin';
 import { bucket, db, firestore } from '@/config/firebase.js';
 import { NotFoundError } from '@/utils/errors/ApiErrors.js';
 import { userProfileConverter } from './converter.js';
@@ -128,4 +129,24 @@ export const runGenerationQuotaTransaction = (
 
     return next;
   });
+};
+
+/** Deletes `users/{uid}` with its generated images and albums. */
+export const deleteUserDocuments = (userId: string) =>
+  db.recursiveDelete(getUserRef(userId));
+
+/** Deletes all files of the user: generated avatars and profile pictures. */
+export const deleteUserFiles = async (userId: string): Promise<void> => {
+  await bucket.deleteFiles({ prefix: `users/${userId}/`, force: true });
+};
+
+/** Deletes the Firebase sign-in. A user who is already gone is not an error. */
+export const deleteAuthUser = async (userId: string): Promise<void> => {
+  try {
+    await admin.auth().deleteUser(userId);
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'auth/user-not-found') {
+      throw error;
+    }
+  }
 };

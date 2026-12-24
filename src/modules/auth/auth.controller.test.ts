@@ -45,6 +45,7 @@ describe('POST /api/v1/auth', () => {
 
     expect(mockInitializeUser).toHaveBeenCalledWith(
       expect.objectContaining({ uid: TestFactory.CONTROLLER_UID }),
+      { hadAccount: false },
     );
     expect(res.status).toBe(HttpStatusCode.OK);
     expect(res.body).toEqual({
@@ -61,6 +62,21 @@ describe('POST /api/v1/auth', () => {
     expect(res.body).toEqual({
       success: true,
       message: 'User profile initialized successfully',
+    });
+  });
+
+  it.each([
+    [{ hadAccount: true }, true],
+    [{ hadAccount: false }, false],
+    [{ hadAccount: 'true' }, false],
+    [{}, false],
+  ])('reads hadAccount from the body %j as %s', async (body, hadAccount) => {
+    mockInitializeUser.mockResolvedValue({ isNew: true });
+
+    await request(app).post('/api/v1/auth').set(AUTH).send(body);
+
+    expect(mockInitializeUser).toHaveBeenCalledWith(expect.anything(), {
+      hadAccount,
     });
   });
 

@@ -60,6 +60,10 @@ export const generateImages = async (
       throw new InternalServerError('AI failed to generate images');
     }
 
+    // Throws when the user deleted the account while the image was made, so
+    // that nothing is saved for an account that is gone.
+    await userService.getUserProfile(userId);
+
     const uploadPromises = images.map(async ({ bytes, mimeType }, idx) => {
       const name = `image-${Date.now()}-${idx}`;
       const extension = EXTENSIONS[mimeType] ?? 'png';

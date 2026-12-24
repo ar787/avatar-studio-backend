@@ -8,6 +8,9 @@ const mockGenerateImage = vi.hoisted(() =>
 const mockReserveGenerationCredit = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<number>>(),
 );
+const mockGetUserProfile = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+);
 const mockRefundGenerationCredit = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<void>>(),
 );
@@ -65,6 +68,7 @@ vi.mock('@/modules/users/service/user.service.js', () => ({
   addCredits: mockAddCredits,
   reserveGenerationCredit: mockReserveGenerationCredit,
   refundGenerationCredit: mockRefundGenerationCredit,
+  getUserProfile: mockGetUserProfile,
   utcDay: () => '2026-12-17',
 }));
 
@@ -259,6 +263,19 @@ describe('generateImages', () => {
     );
 
     expect(mockRefundGenerationCredit).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves nothing when the account was deleted while the image was made', async () => {
+    mockGetUserProfile.mockRejectedValueOnce(
+      new NotFoundError('User profile not found in database'),
+    );
+
+    await expect(generateImages('a cat', 'user-123')).rejects.toThrow(
+      NotFoundError,
+    );
+
+    expect(mockFile.save).not.toHaveBeenCalled();
+    expect(mockAddImageToLibrary).not.toHaveBeenCalled();
   });
 
   it('keeps the original error when the refund also fails', async () => {

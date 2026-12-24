@@ -3,7 +3,7 @@ import normalizeEmailToName from '@/utils/normalizeEmailToName.js';
 import type { User } from '@/modules/users/types.js';
 import { userProfileConverter } from '@/modules/users/converter.js';
 
-export const createUserProfile = (user: User) => {
+export const createUserProfile = (user: User, credits: number) => {
   const userRef = db
     .collection('users')
     .doc(user.uid)
@@ -16,7 +16,7 @@ export const createUserProfile = (user: User) => {
     picture: user.picture,
     createdAt: new Date(),
     isPremium: false,
-    credits: 5,
+    credits,
   });
 };
 

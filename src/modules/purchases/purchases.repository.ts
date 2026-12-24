@@ -95,3 +95,23 @@ export const applyPurchaseChange = (
     return { credits, changed: true };
   });
 };
+
+/**
+ * Removes the user ID from a deleted user's purchases. The records stay, so
+ * that a transaction is never granted twice and refunds can be traced.
+ */
+export const unlinkUserPurchases = async (userId: string): Promise<void> => {
+  const snapshot = await db
+    .collection('purchases')
+    .where('uid', '==', userId)
+    .get();
+
+  await Promise.all(
+    snapshot.docs.map((doc) =>
+      doc.ref.update({
+        uid: firestore.FieldValue.delete(),
+        accountDeletedAt: firestore.FieldValue.serverTimestamp(),
+      }),
+    ),
+  );
+};
