@@ -1,8 +1,3 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
-
 import config from '@/config/config.js';
 import { gemini } from '@/config/gemini.js';
 import type { GeneratedImage } from '@/modules/avatars/providers/gemini.provider.js';
@@ -27,9 +22,6 @@ const BLOCKED_CODES: ReadonlySet<string> = new Set([
   'image_other',
   'content_blocked',
 ]);
-
-const DOWNLOAD_ATTEMPTS = 12;
-const DOWNLOAD_RETRY_MS = 5_000;
 
 /** The SDK keeps the response body in `error`: `{ error: { code } }`. */
 const errorCode = (value: unknown): string | undefined => {
@@ -57,25 +49,6 @@ const blocked = () =>
     'This video was blocked by the safety filter. Try a different description.',
   );
 
-/** Downloads a generated video. Google needs a moment to make it ready. */
-const download = async (uri: string): Promise<Buffer> => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'omni-'));
-  const downloadPath = path.join(directory, 'video.mp4');
-  try {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        await gemini().files.download({ file: uri, downloadPath });
-        return await readFile(downloadPath);
-      } catch (error) {
-        if (attempt === DOWNLOAD_ATTEMPTS) throw unavailable(describe(error));
-        await wait(DOWNLOAD_RETRY_MS);
-      }
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-};
-
 /**
  * Makes a 3-second loop from a picture with Gemini Omni Flash. The picture
  * is the first frame and the last frame. The result is an MP4 file, 9:16,
@@ -102,9 +75,9 @@ export const generateLoop = async (
           aspect_ratio: '9:16',
           resolution: '720p',
           duration: '3s',
-          delivery: 'uri',
         },
-        // Google does not keep the description and the picture.
+        // Google does not keep the description and the picture. Then the video
+        // must come in the answer: `delivery: 'uri'` needs `store: true`.
         store: false,
       },
       {
@@ -117,9 +90,8 @@ export const generateLoop = async (
     throw unavailable(describe(error));
   }
 
-  const video = interaction.output_video;
-  if (video?.data) return Buffer.from(video.data, 'base64');
-  if (video?.uri) return download(video.uri);
+  const video = interaction.output_video?.data;
+  if (video) return Buffer.from(video, 'base64');
 
   if (interaction.errors?.some(isBlocked)) throw blocked();
   throw unavailable(`no video, status ${interaction.status}`);
