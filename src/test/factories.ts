@@ -14,6 +14,7 @@
 import type { Album, AlbumAvatar } from '@/modules/albums/types.js';
 import type { Artwork, ArtworkMedia } from '@/modules/artworks/types.js';
 import type { GeneratedImage } from '@/modules/avatars/types.js';
+import type { Feedback } from '@/modules/feedback/types.js';
 import type { UserProfile } from '@/modules/users/types.js';
 import type { CreditPurchase } from '@/modules/purchases/types.js';
 
@@ -37,6 +38,9 @@ export class TestFactory {
 
   /** Used in purchases repository integration tests. */
   static readonly PURCHASES_USER_ID = 'test-purchases-user';
+
+  /** Used in feedback repository integration tests. */
+  static readonly FEEDBACK_USER_ID = 'test-feedback-user';
 
   /** Used in account deletion integration tests. */
   static readonly DELETED_USER_ID = 'test-deleted-user';
@@ -127,6 +131,23 @@ export class TestFactory {
         environment: 'PRODUCTION',
         ...event,
       },
+    };
+  }
+
+  // ── Feedback ───────────────────────────────────────────────────────────────
+
+  /** Builds feedback about a problem, with an address for the answer. */
+  static feedback(overrides: Partial<Feedback> = {}): Feedback {
+    return {
+      userId: TestFactory.FEEDBACK_USER_ID,
+      topic: 'problem',
+      message: 'The saved picture is blurry.',
+      email: 'name@example.com',
+      appVersion: '1.0',
+      build: '7',
+      systemVersion: '26.1',
+      deviceModel: 'iPhone16,1',
+      ...overrides,
     };
   }
 

@@ -18,6 +18,8 @@ const purchaseOf = (uid: string) =>
 const userRef = (uid: string) => db.collection('users').doc(uid);
 const reportRef = (uid: string) =>
   db.collection('reports').doc(`report-${uid}`);
+const feedbackRef = (uid: string) =>
+  db.collection('feedback').doc(`feedback-${uid}`);
 const purchaseRef = (uid: string) =>
   db.collection('purchases').doc(purchaseOf(uid).transactionId);
 const filesOf = (uid: string) => [
@@ -48,6 +50,7 @@ async function createAccount(uid: string) {
     prompt: 'a cat',
     imagePath: `reports/report-${uid}.png`,
   });
+  await feedbackRef(uid).set(TestFactory.feedback({ userId: uid }));
   await applyPurchaseChange(purchaseOf(uid), 'grant', 'sync');
   await Promise.all(
     filesOf(uid).map((path) => bucket.file(path).save(Buffer.from('image'))),
@@ -63,6 +66,7 @@ async function documentsOf(uid: string) {
     album,
     albumAvatar: album.collection('avatars').doc('avatar-1'),
     report: reportRef(uid),
+    feedback: feedbackRef(uid),
   };
   const names: string[] = [];
   for (const [name, ref] of Object.entries(refs)) {
@@ -97,6 +101,7 @@ afterEach(async () => {
     USER_IDS.map(async (uid) => {
       await db.recursiveDelete(userRef(uid));
       await reportRef(uid).delete();
+      await feedbackRef(uid).delete();
       await purchaseRef(uid).delete();
       await Promise.all(
         filesOf(uid).map((path) =>
@@ -108,7 +113,7 @@ afterEach(async () => {
 });
 
 describe('deleteAccount', () => {
-  it('deletes the documents, files, reports and sign-in of the user', async () => {
+  it('deletes the documents, files, reports, feedback and sign-in of the user', async () => {
     await deleteAccount(USER_ID);
 
     expect(await documentsOf(USER_ID)).toEqual([]);
@@ -126,6 +131,7 @@ describe('deleteAccount', () => {
       'album',
       'albumAvatar',
       'report',
+      'feedback',
     ]);
     expect(await existingFilesOf(OTHER_USER_ID)).toEqual(
       filesOf(OTHER_USER_ID),

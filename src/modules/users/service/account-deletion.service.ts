@@ -1,4 +1,5 @@
 import { deleteUserReports } from '@/modules/avatars/avatars.repository.js';
+import { deleteUserFeedback } from '@/modules/feedback/feedback.repository.js';
 import { unlinkUserPurchases } from '@/modules/purchases/purchases.repository.js';
 import * as usersRepository from '../user.repository.js';
 
@@ -14,6 +15,7 @@ export const deleteAccount = async (userId: string): Promise<void> => {
   await Promise.all([
     usersRepository.deleteUserFiles(userId),
     deleteUserReports(userId),
+    deleteUserFeedback(userId),
     unlinkUserPurchases(userId),
   ]);
   await usersRepository.deleteAuthUser(userId);
