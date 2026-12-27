@@ -125,7 +125,7 @@ const spec = {
         tags: ['Users'],
         summary: 'Delete the account',
         description:
-          'Deletes the profile, credits, generated avatars, artworks, albums, uploaded pictures, reports and the Firebase sign-in. Purchase records stay without the user ID. Safe to call again after a failure.',
+          'Deletes the profile, credits, generated avatars, artworks, albums, uploaded pictures, reports, feedback and the Firebase sign-in. Purchase records stay without the user ID. Safe to call again after a failure.',
         security: [{ BearerAuth: [] }],
         responses: {
           '200': {
@@ -1072,6 +1072,67 @@ const spec = {
       },
     },
 
+    '/feedback': {
+      post: {
+        tags: ['Feedback'],
+        summary: 'Send feedback about the app',
+        description:
+          'Saves the message in the feedback collection and sends a copy to the app mailbox. A failed copy is only logged. A user can send FEEDBACK_DAILY_LIMIT messages (default 5) in one UTC day.',
+        security: [{ BearerAuth: [], AppCheck: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['topic', 'message'],
+                properties: {
+                  topic: {
+                    type: 'string',
+                    enum: ['idea', 'problem', 'other'],
+                  },
+                  message: { type: 'string', maxLength: 1000 },
+                  email: {
+                    type: 'string',
+                    nullable: true,
+                    description: 'Where to answer. Optional.',
+                    example: 'name@example.com',
+                  },
+                  appVersion: { type: 'string', example: '1.0' },
+                  build: { type: 'string', example: '1' },
+                  systemVersion: { type: 'string', example: '26.1' },
+                  deviceModel: { type: 'string', example: 'iPhone16,1' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Feedback saved',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      properties: { feedbackId: { type: 'string' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '429': { $ref: '#/components/responses/TooManyRequests' },
+        },
+      },
+    },
+
     '/purchases/sync': {
       post: {
         tags: ['Purchases'],
@@ -1241,7 +1302,7 @@ const spec = {
       },
       TooManyRequests: {
         description:
-          'The daily generation limit is reached (status TooManyRequestsError)',
+          'The daily limit for this kind of request is reached (status TooManyRequestsError)',
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/ErrorResponse' },

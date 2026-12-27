@@ -8,6 +8,7 @@ import {
   artworksRouter,
 } from '@/modules/artworks/artworks.routes.js';
 import docsRoutes from '@/modules/docs/docs.routes.js';
+import feedbackRoutes from '@/modules/feedback/feedback.routes.js';
 import {
   purchasesRouter,
   webhooksRouter,
@@ -26,6 +27,7 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/avatars', avatarRoutes);
 app.use('/api/v1/artworks', artworksRouter);
 app.use('/api/v1/internal/artworks', artworkJobsRouter);
+app.use('/api/v1/feedback', feedbackRoutes);
 app.use('/api/v1/purchases', purchasesRouter);
 app.use('/api/v1/webhooks', webhooksRouter);
 app.use(errorHandler);
