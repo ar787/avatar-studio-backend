@@ -33,6 +33,12 @@ type Config = {
    * the account that the Cloud Run service itself uses.
    */
   artworkTasksServiceAccount: string;
+  /** How many feedback messages a user can send in one UTC day. */
+  feedbackDailyLimit: number;
+  /** The Gmail account that sends a copy of each feedback to itself. */
+  feedbackMailUser: string;
+  /** An app password of that account. Without it, no copies are sent. */
+  feedbackMailPassword: string;
   ffmpegPath: string;
   gifsiclePath: string;
   appCheckMode: AppCheckMode;
@@ -69,6 +75,9 @@ const config: Config = {
   artworkTasksLocation: process.env.ARTWORK_TASKS_LOCATION ?? 'europe-west1',
   artworkTasksUrl: process.env.ARTWORK_TASKS_URL ?? '',
   artworkTasksServiceAccount: process.env.ARTWORK_TASKS_SERVICE_ACCOUNT ?? '',
+  feedbackDailyLimit: Number(process.env.FEEDBACK_DAILY_LIMIT) || 5,
+  feedbackMailUser: process.env.FEEDBACK_MAIL_USER ?? '',
+  feedbackMailPassword: process.env.FEEDBACK_MAIL_PASSWORD ?? '',
   ffmpegPath: process.env.FFMPEG_PATH ?? 'ffmpeg',
   gifsiclePath: process.env.GIFSICLE_PATH ?? 'gifsicle',
   appCheckMode: parseAppCheckMode(process.env.APP_CHECK_MODE),
