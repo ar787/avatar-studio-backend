@@ -8,6 +8,7 @@ import * as purchasesRepository from '../purchases.repository.js';
 import * as revenueCat from '../providers/revenuecat.client.js';
 import { creditsForProduct } from '../credit-packs.js';
 import {
+  customerUserId,
   firebaseUserId,
   isValidTransactionId,
   isWebTestPurchase,
@@ -38,7 +39,8 @@ export const syncPurchase = async (
     throw new NotFoundError('Purchase not found yet. Try again shortly.');
   }
 
-  if (purchase.customerId !== uid && purchase.originalCustomerId !== uid) {
+  const owners = [purchase.customerId, purchase.originalCustomerId];
+  if (!owners.some((customerId) => customerUserId(customerId) === uid)) {
     throw new ForbiddenError('This purchase belongs to another account.');
   }
 
