@@ -236,6 +236,10 @@ describe('firebaseUserId', () => {
     expect(firebaseUserId(event('firebase-uid', []))).toBe('firebase-uid');
   });
 
+  it('reads the user of a website purchase', () => {
+    expect(firebaseUserId(event('firebase-uid:5f0c', []))).toBe('firebase-uid');
+  });
+
   it('skips an anonymous RevenueCat ID for a known alias', () => {
     expect(
       firebaseUserId(

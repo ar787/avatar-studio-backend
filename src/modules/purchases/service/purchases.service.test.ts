@@ -106,6 +106,25 @@ describe('syncPurchase', () => {
     });
   });
 
+  it('accepts a website purchase, which has its own customer', async () => {
+    mockFindPurchase.mockResolvedValue(
+      revenueCatPurchase({
+        customerId: `${UID}:5f0c`,
+        originalCustomerId: `${UID}:5f0c`,
+      }),
+    );
+
+    await expect(syncPurchase(UID, TRANSACTION_ID)).resolves.toEqual({
+      credits: 65,
+      granted: true,
+    });
+    expect(mockApplyPurchaseChange).toHaveBeenCalledWith(
+      expect.objectContaining({ uid: UID }),
+      'grant',
+      'sync',
+    );
+  });
+
   it('records a refunded purchase as refunded and grants nothing', async () => {
     mockFindPurchase.mockResolvedValue(
       revenueCatPurchase({ status: 'refunded' }),
@@ -134,7 +153,7 @@ describe('syncPurchase', () => {
   it("throws ForbiddenError for another user's purchase", async () => {
     mockFindPurchase.mockResolvedValue(
       revenueCatPurchase({
-        customerId: 'someone-else',
+        customerId: `someone-else:${UID}`,
         originalCustomerId: 'someone-else',
       }),
     );
