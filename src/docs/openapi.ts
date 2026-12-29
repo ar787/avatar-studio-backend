@@ -1138,7 +1138,7 @@ const spec = {
         tags: ['Purchases'],
         summary: 'Add the credits of a purchase the app just made',
         description:
-          "Looks the store transaction up in RevenueCat and grants the credit pack's credits once per transaction. The purchase must belong to the signed-in user. Answers 404 until RevenueCat has recorded the purchase; RevenueCat's webhook grants it later either way. A refunded purchase is recorded and grants nothing.",
+          "Looks the store transaction up in RevenueCat and grants the credit pack's credits once per transaction. The purchase must belong to the signed-in user. Answers 404 until RevenueCat has recorded the purchase; RevenueCat's webhook grants it later either way. A refunded purchase is recorded and grants nothing. A test purchase on the website answers 403, unless the user is in PURCHASE_TESTERS.",
         security: [{ BearerAuth: [] }],
         requestBody: {
           required: true,

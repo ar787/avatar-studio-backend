@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   firebaseUserId,
   isValidTransactionId,
+  isWebTestPurchase,
   nextPurchaseState,
   parseRevenueCatEvent,
 } from './purchases.utils.js';
@@ -158,6 +159,27 @@ describe('isValidTransactionId', () => {
     ['undefined', undefined],
   ])('refuses %s', (_, value) => {
     expect(isValidTransactionId(value)).toBe(false);
+  });
+});
+
+// ── isWebTestPurchase ──────────────────────────────────────────────────────
+
+describe('isWebTestPurchase', () => {
+  it.each(['rc_billing', 'stripe', 'paddle'])(
+    'is true for a %s purchase outside production',
+    (store) => {
+      expect(isWebTestPurchase({ store, environment: 'sandbox' })).toBe(true);
+      expect(isWebTestPurchase({ store, environment: '' })).toBe(true);
+    },
+  );
+
+  it.each([
+    ['rc_billing', 'production'],
+    ['paddle', 'production'],
+    ['app_store', 'sandbox'],
+    ['test_store', 'sandbox'],
+  ])('is false for %s in %s', (store, environment) => {
+    expect(isWebTestPurchase({ store, environment })).toBe(false);
   });
 });
 

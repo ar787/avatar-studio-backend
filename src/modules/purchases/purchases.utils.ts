@@ -1,4 +1,5 @@
 import type {
+  CreditPurchase,
   GrantSource,
   PurchaseChange,
   PurchaseState,
@@ -78,6 +79,23 @@ export const isValidTransactionId = (value: unknown): value is string =>
   typeof value === 'string' &&
   TRANSACTION_ID.test(value) &&
   !value.startsWith('__');
+
+const WEB_STORES: ReadonlySet<string> = new Set([
+  'rc_billing',
+  'stripe',
+  'paddle',
+]);
+
+/**
+ * Whether a purchase was paid with a test card on the website. Anyone who has
+ * the sandbox key of the website can make one, unlike an App Store sandbox
+ * purchase, which only testers and App Review can make.
+ */
+export const isWebTestPurchase = ({
+  store,
+  environment,
+}: Pick<CreditPurchase, 'store' | 'environment'>) =>
+  WEB_STORES.has(store) && environment !== 'production';
 
 const ANONYMOUS_PREFIX = '$RCAnonymousID:';
 
