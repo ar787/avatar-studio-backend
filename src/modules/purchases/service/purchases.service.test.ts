@@ -9,6 +9,9 @@ const mockApplyPurchaseChange = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<PurchaseOutcome>>(),
 );
 
+const mockConfig = vi.hoisted(() => ({ purchaseTesters: ['tester-uid'] }));
+
+vi.mock('@/config/config.js', () => ({ default: mockConfig }));
 vi.mock('../providers/revenuecat.client.js', () => ({
   findPurchase: mockFindPurchase,
 }));
@@ -24,6 +27,7 @@ import {
 } from '@/utils/errors/ApiErrors.js';
 
 const UID = 'firebase-uid';
+const TESTER_UID = 'tester-uid';
 const TRANSACTION_ID = '2000000123456789';
 
 const revenueCatPurchase = (
@@ -153,6 +157,43 @@ describe('syncPurchase', () => {
   });
 });
 
+describe('syncPurchase of a website purchase', () => {
+  it('grants a real purchase to every user', async () => {
+    mockFindPurchase.mockResolvedValue(
+      revenueCatPurchase({ store: 'rc_billing' }),
+    );
+
+    await expect(syncPurchase(UID, 'txRcb1')).resolves.toEqual({
+      credits: 65,
+      granted: true,
+    });
+  });
+
+  it('refuses a test purchase of a user who is not a tester', async () => {
+    mockFindPurchase.mockResolvedValue(
+      revenueCatPurchase({ store: 'rc_billing', environment: 'sandbox' }),
+    );
+
+    await expect(syncPurchase(UID, 'txRcb1')).rejects.toThrow(ForbiddenError);
+    expect(mockApplyPurchaseChange).not.toHaveBeenCalled();
+  });
+
+  it('grants a test purchase to a tester', async () => {
+    mockFindPurchase.mockResolvedValue(
+      revenueCatPurchase({
+        customerId: TESTER_UID,
+        store: 'rc_billing',
+        environment: 'sandbox',
+      }),
+    );
+
+    await expect(syncPurchase(TESTER_UID, 'txRcb1')).resolves.toEqual({
+      credits: 65,
+      granted: true,
+    });
+  });
+});
+
 // ── handleRevenueCatEvent ──────────────────────────────────────────────────
 
 describe('handleRevenueCatEvent', () => {
@@ -242,6 +283,37 @@ describe('handleRevenueCatEvent', () => {
 
     await expect(handleRevenueCatEvent(event())).rejects.toThrow(
       'Firestore down',
+    );
+  });
+
+  it('grants a real website purchase', async () => {
+    await handleRevenueCatEvent(
+      event({ store: 'rc_billing', environment: 'production' }),
+    );
+
+    expect(mockApplyPurchaseChange).toHaveBeenCalledWith(
+      expect.objectContaining({ uid: UID, store: 'rc_billing' }),
+      'grant',
+      'webhook',
+    );
+  });
+
+  it('skips a website test purchase of a user who is not a tester', async () => {
+    await handleRevenueCatEvent(event({ store: 'rc_billing' }));
+
+    expect(mockApplyPurchaseChange).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('grants a website test purchase to a tester', async () => {
+    await handleRevenueCatEvent(
+      event({ appUserId: TESTER_UID, aliases: [], store: 'rc_billing' }),
+    );
+
+    expect(mockApplyPurchaseChange).toHaveBeenCalledWith(
+      expect.objectContaining({ uid: TESTER_UID }),
+      'grant',
+      'webhook',
     );
   });
 });

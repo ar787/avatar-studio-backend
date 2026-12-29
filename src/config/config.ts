@@ -50,10 +50,19 @@ type Config = {
   revenueCatProjectId: string;
   revenueCatWebhookAuth: string;
   revenueCatTimeoutMs: number;
+  /** User IDs that get credits for test purchases on the website. */
+  purchaseTesters: string[];
 };
 
 function parseAppCheckMode(value: string | undefined): AppCheckMode {
   return value === 'off' || value === 'enforce' ? value : 'monitor';
+}
+
+function parseList(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
 }
 
 function parseArtworkJobsMode(value: string | undefined): ArtworkJobsMode {
@@ -92,6 +101,7 @@ const config: Config = {
   revenueCatProjectId: process.env.REVENUECAT_PROJECT_ID ?? '',
   revenueCatWebhookAuth: process.env.REVENUECAT_WEBHOOK_AUTH ?? '',
   revenueCatTimeoutMs: Number(process.env.REVENUECAT_TIMEOUT_MS) || 10_000,
+  purchaseTesters: parseList(process.env.PURCHASE_TESTERS),
 };
 
 export default config;
