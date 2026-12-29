@@ -1,3 +1,4 @@
+import config from '@/config/config.js';
 import {
   BadRequestError,
   ForbiddenError,
@@ -6,8 +7,21 @@ import {
 import * as purchasesRepository from '../purchases.repository.js';
 import * as revenueCat from '../providers/revenuecat.client.js';
 import { creditsForProduct } from '../credit-packs.js';
-import { firebaseUserId, isValidTransactionId } from '../purchases.utils.js';
-import type { PurchaseChange, RevenueCatEvent, SyncResult } from '../types.js';
+import {
+  firebaseUserId,
+  isValidTransactionId,
+  isWebTestPurchase,
+} from '../purchases.utils.js';
+import type {
+  CreditPurchase,
+  PurchaseChange,
+  RevenueCatEvent,
+  SyncResult,
+} from '../types.js';
+
+/** Test purchases on the website give credits only to PURCHASE_TESTERS. */
+const isRefusedTestPurchase = (purchase: CreditPurchase) =>
+  isWebTestPurchase(purchase) && !config.purchaseTesters.includes(purchase.uid);
 
 /**
  * Grants a purchase the app has just made, without waiting for RevenueCat's
@@ -33,17 +47,22 @@ export const syncPurchase = async (
     throw new BadRequestError('This purchase is not a credit pack.');
   }
 
+  const creditPurchase: CreditPurchase = {
+    transactionId,
+    uid,
+    productId: purchase.productId,
+    credits,
+    store: purchase.store,
+    environment: purchase.environment,
+  };
+  if (isRefusedTestPurchase(creditPurchase)) {
+    throw new ForbiddenError('Test purchases need a tester account.');
+  }
+
   const change: PurchaseChange =
     purchase.status === 'refunded' ? 'refund' : 'grant';
   const outcome = await purchasesRepository.applyPurchaseChange(
-    {
-      transactionId,
-      uid,
-      productId: purchase.productId,
-      credits,
-      store: purchase.store,
-      environment: purchase.environment,
-    },
+    creditPurchase,
     change,
     'sync',
   );
@@ -92,19 +111,21 @@ export const handleRevenueCatEvent = async (event: RevenueCatEvent) => {
     return;
   }
 
+  const purchase: CreditPurchase = {
+    transactionId: event.transactionId,
+    uid,
+    productId: event.productId,
+    credits,
+    store: event.store,
+    environment: event.environment,
+  };
+  if (isRefusedTestPurchase(purchase)) {
+    skip(event, `test purchase by ${uid}, who is not a tester`);
+    return;
+  }
+
   try {
-    await purchasesRepository.applyPurchaseChange(
-      {
-        transactionId: event.transactionId,
-        uid,
-        productId: event.productId,
-        credits,
-        store: event.store,
-        environment: event.environment,
-      },
-      change,
-      'webhook',
-    );
+    await purchasesRepository.applyPurchaseChange(purchase, change, 'webhook');
   } catch (error) {
     if (error instanceof NotFoundError) {
       skip(event, `user ${uid} not found`);
