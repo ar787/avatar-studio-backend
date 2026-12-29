@@ -100,14 +100,23 @@ export const isWebTestPurchase = ({
 const ANONYMOUS_PREFIX = '$RCAnonymousID:';
 
 /**
+ * The Firebase user ID in a RevenueCat customer ID. The website buys each
+ * pack as a new customer, `<Firebase user ID>:<random ID>`, because
+ * RevenueCat lets one customer buy a Paddle product only once.
+ */
+export const customerUserId = (customerId: string) =>
+  customerId.split(':')[0] ?? '';
+
+/**
  * The Firebase user ID of an event. The app configures RevenueCat with the
  * Firebase user ID, so an anonymous RevenueCat ID only appears when the SDK
  * ran before sign-in; then a known alias is used.
  */
 export const firebaseUserId = (event: RevenueCatEvent) =>
-  [event.appUserId, ...event.aliases].find(
-    (id) => id !== '' && !id.startsWith(ANONYMOUS_PREFIX),
-  );
+  [event.appUserId, ...event.aliases]
+    .filter((id) => !id.startsWith(ANONYMOUS_PREFIX))
+    .map(customerUserId)
+    .find((id) => id !== '');
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
