@@ -7,6 +7,10 @@ const CREDIT_PACKS: ReadonlyMap<string, number> = new Map([
   ['com.avatarstudio.credits.20', 20],
   ['com.avatarstudio.credits.60', 60],
   ['com.avatarstudio.credits.150', 150],
+  // Paddle live account
+  ['pri_01mb1c944fa0wmrzs85ehv3mbm', 20],
+  ['pri_01mb1c9jwvm197kkfy8tz5mn7m', 60],
+  ['pri_01mb1ca2mfbw06hr70n4nm4ghn', 150],
   // Paddle test account
   ['pri_01mb0sa6d13cjtstry096rwqcd', 20],
   ['pri_01mb0saed8vvbjgjgmr4gtbghr', 60],
